@@ -52,6 +52,11 @@ void main() {
     expect(chatAlreadyDelivered(late, [server, early, late], me: 'me'), isFalse);
     final other = _msg(11, 'second', name: 'ben', at: DateTime(2026, 11, 21, 22, 1));
     expect(chatAlreadyDelivered(late, [other], me: 'me'), isFalse);
+
+    final kept = chatReplaceDelivered([early, late], early, [server], me: 'me');
+    expect(kept.map((m) => m.id), [-2, 10]);
+    expect(kept.any((m) => m.id < 0 && m.text == 'first'), isFalse);
+    expect(chatReplaceDelivered([late], late, [other], me: 'me').map((m) => m.id), [-2]);
   });
 
   test('queued shows as its own tick and is read out', () {

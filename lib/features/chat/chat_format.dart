@@ -176,24 +176,49 @@ List<ChatMessage> chatResendOrder(List<ChatMessage> messages) {
 /// the connection dropped): one of my server messages with the same content,
 /// written within two minutes of it.
 bool chatAlreadyDelivered(ChatMessage local, List<ChatMessage> messages, {required String me}) {
-  if (me.isEmpty) return false;
+  return chatMatchedDelivery(local, messages, me: me) != null;
+}
+
+/// The server copy of [local], when a send got through and the reply was lost.
+/// Null when the server does not have it yet.
+ChatMessage? chatMatchedDelivery(ChatMessage local, List<ChatMessage> messages, {required String me}) {
+  if (me.isEmpty) return null;
   for (final item in messages) {
     if (item.id <= 0 || item.name != me) continue;
     if (item.at.difference(local.at).inSeconds.abs() > 120) continue;
     final kind = local.pendingKind;
     if (kind == 'voice') {
-      if (item.isVoice && (item.voiceMs - local.voiceMs).abs() < 1500) return true;
+      if (item.isVoice && (item.voiceMs - local.voiceMs).abs() < 1500) return item;
     } else if (kind == 'photo') {
-      if (item.isPhoto && item.text.trim() == local.text.trim()) return true;
+      if (item.isPhoto && item.text.trim() == local.text.trim()) return item;
     } else if (kind == 'song') {
-      if (item.isSong && item.songName == local.songName) return true;
+      if (item.isSong && item.songName == local.songName) return item;
     } else if (kind == 'file' || kind == 'clip') {
-      if (item.isFile && item.fileName == local.fileName) return true;
+      if (item.isFile && item.fileName == local.fileName) return item;
     } else if (!item.isVoice && !item.isPhoto && !item.isFile && !item.isSong) {
-      if (item.text.trim() == local.text.trim()) return true;
+      if (item.text.trim() == local.text.trim()) return item;
     }
   }
-  return false;
+  return null;
+}
+
+/// Removes the queued local copy once the server already stored it, and keeps
+/// that server message. A later inbox check stops at the newest id, so dropping
+/// the local copy without saving the server one would hide the message.
+List<ChatMessage> chatReplaceDelivered(
+  List<ChatMessage> local,
+  ChatMessage queued,
+  List<ChatMessage> server, {
+  required String me,
+}) {
+  final matched = chatMatchedDelivery(queued, server, me: me);
+  if (matched == null) return local;
+  final kept = matched.withQuoteFrom(queued);
+  return [
+    for (final item in local)
+      if (item.id != queued.id && item.id != kept.id) item,
+    kept,
+  ];
 }
 
 /// The line quoted above a reply. Voice and photo keep a short label.

@@ -125,10 +125,7 @@ class ChatOutbox {
         if (threadId == ChatAlerts.openThread) break;
         ChatMessage? delivered;
         if (chatAlreadyDelivered(message, server, me: me)) {
-          messages = [
-            for (final item in messages)
-              if (item.id != message.id) item,
-          ];
+          messages = chatReplaceDelivered(messages, message, server, me: me);
           continue;
         }
         try {
