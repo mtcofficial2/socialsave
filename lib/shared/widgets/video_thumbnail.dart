@@ -38,11 +38,11 @@ class VideoThumbnail extends StatelessWidget {
                 : CachedNetworkImage(
                     imageUrl: url!,
                     fit: BoxFit.cover,
+                    memCacheWidth: (height * 3).round().clamp(96, 720),
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
                     placeholder: (context, _) => ColoredBox(
                       color: scheme.surfaceContainerHighest,
-                      child: const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
                     ),
                     errorWidget: (context, _, _) => ColoredBox(
                       color: scheme.surfaceContainerHighest,

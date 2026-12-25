@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:hive/hive.dart';
 import 'package:social_save/features/downloads/domain/entities/download_record.dart';
 import 'package:social_save/features/downloads/domain/repositories/downloads_repository.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 class HiveDownloadHistoryStore implements DownloadsRepository {
   HiveDownloadHistoryStore(this._box);
@@ -14,12 +14,11 @@ class HiveDownloadHistoryStore implements DownloadsRepository {
 
   @override
   Future<List<DownloadRecord>> getAll() async {
-    final records = _box.values
-        .map(_decode)
-        .whereType<DownloadRecord>()
-        .toList()
-      ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
-    return records;
+    final raws = _box.values.toList(growable: false);
+    if (raws.length >= 48) {
+      return compute(decodeDownloadHistory, raws);
+    }
+    return decodeDownloadHistory(raws);
   }
 
   @override
@@ -64,20 +63,7 @@ class HiveDownloadHistoryStore implements DownloadsRepository {
     yield* _box.watch().asyncMap((_) => getAll());
   }
 
-  DownloadRecord? _decode(String raw) {
-    try {
-      final json = jsonDecode(raw);
-      if (json is Map<String, dynamic>) {
-        return DownloadRecord.fromJson(json);
-      }
-      if (json is Map) {
-        return DownloadRecord.fromJson(Map<String, dynamic>.from(json));
-      }
-      return null;
-    } on FormatException {
-      return null;
-    }
-  }
+  DownloadRecord? _decode(String raw) => decodeDownloadRecord(raw);
 
   Future<void> _deleteFile(String? path) async {
     // Web: the file is in the browser's Downloads, out of the page's reach.
@@ -88,6 +74,28 @@ class HiveDownloadHistoryStore implements DownloadsRepository {
     if (await file.exists()) {
       await file.delete();
     }
+  }
+}
+
+/// Top-level so a large history can decode off the UI isolate.
+List<DownloadRecord> decodeDownloadHistory(List<String> raws) {
+  final records = raws.map(decodeDownloadRecord).whereType<DownloadRecord>().toList()
+    ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
+  return records;
+}
+
+DownloadRecord? decodeDownloadRecord(String raw) {
+  try {
+    final json = jsonDecode(raw);
+    if (json is Map<String, dynamic>) {
+      return DownloadRecord.fromJson(json);
+    }
+    if (json is Map) {
+      return DownloadRecord.fromJson(Map<String, dynamic>.from(json));
+    }
+    return null;
+  } on FormatException {
+    return null;
   }
 }
 

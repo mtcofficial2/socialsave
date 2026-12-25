@@ -58,15 +58,32 @@ class DownloadTask extends Equatable {
   /// Engine progress 0..0.99 (all streams and the merge) for one smooth bar.
   final double? prepareFraction;
 
-  double get progress {
-    final total = totalBytes;
-    final bytes = (total == null || total <= 0) ? 0.0 : (receivedBytes / total).clamp(0.0, 1.0);
-    final engine = prepareFraction;
+  /// Null when a real percentage cannot be computed (unknown size, merge, or
+  /// post-download conversion with no encoder clock).
+  double? get progressOrNull {
     if (status == DownloadStatus.completed) return 1;
-    if (engine == null || phase == null) return bytes.toDouble();
-    if (phase == 'saving') return engine + (1 - engine) * bytes;
-    return engine;
+    if (phase == 'merging') return null;
+    if (phase == 'shareable') {
+      final prep = prepareFraction;
+      if (prep == null) return null;
+      return prep.clamp(0.0, 0.99);
+    }
+    final engine = prepareFraction;
+    if (engine != null && phase != null) {
+      if (phase == 'saving') {
+        final total = totalBytes;
+        if (total == null || total <= 0) return engine.clamp(0.0, 0.99);
+        final bytes = (receivedBytes / total).clamp(0.0, 1.0);
+        return (engine + (1 - engine) * bytes).clamp(0.0, 0.99);
+      }
+      return engine.clamp(0.0, 0.99);
+    }
+    final total = totalBytes;
+    if (total == null || total <= 0) return null;
+    return (receivedBytes / total).clamp(0.0, 1.0);
   }
+
+  double get progress => progressOrNull ?? 0.0;
 
   Duration? get eta {
     if (bytesPerSecond <= 0 || totalBytes == null) {
@@ -95,6 +112,7 @@ class DownloadTask extends Equatable {
     double? prepareFraction,
     bool clearError = false,
     bool clearPhase = false,
+    bool clearPrepareFraction = false,
   }) {
     return DownloadTask(
       id: id,
@@ -118,7 +136,9 @@ class DownloadTask extends Equatable {
       directUrl: directUrl ?? this.directUrl,
       requestHeaders: requestHeaders ?? this.requestHeaders,
       phase: clearPhase ? null : (phase ?? this.phase),
-      prepareFraction: clearPhase ? null : (prepareFraction ?? this.prepareFraction),
+      prepareFraction: clearPhase || clearPrepareFraction
+          ? null
+          : (prepareFraction ?? this.prepareFraction),
     );
   }
 
