@@ -44,7 +44,7 @@ class DownloadsController extends AsyncNotifier<List<DownloadRecord>> {
   Future<void> open(DownloadRecord record) async {
     if (kIsWeb) return;
     final path = record.localPath;
-    if (path == null || path.isEmpty || !File(path).existsSync()) {
+    if (path == null || path.isEmpty || !await File(path).exists()) {
       throw const AppException(
         code: AppErrorCode.removedVideo,
         message: 'The file is no longer on this device.',
@@ -68,7 +68,7 @@ class DownloadsController extends AsyncNotifier<List<DownloadRecord>> {
       return;
     }
     final path = record.localPath;
-    if (path == null || !File(path).existsSync()) {
+    if (path == null || !await File(path).exists()) {
       throw const AppException(
         code: AppErrorCode.removedVideo,
         message: 'The file is no longer on this device.',

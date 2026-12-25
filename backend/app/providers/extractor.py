@@ -157,7 +157,7 @@ def _base_opts(settings: Settings, url: str) -> dict[str, Any]:
         "cachedir": False,
         "extract_flat": False,
         "skip_unavailable_fragments": True,
-        "concurrent_fragment_downloads": 8,
+        "concurrent_fragment_downloads": 16,
         "format_sort": ["res", "fps", "hdr:12", "codec:av01:vp9.2:vp9:h265:h264", "size", "br"],
         "http_headers": headers,
         "remote_components": ["ejs:github", "ejs:npm"],
@@ -170,6 +170,20 @@ def _base_opts(settings: Settings, url: str) -> dict[str, Any]:
     if ffmpeg_dir:
         opts["ffmpeg_location"] = ffmpeg_dir
         opts["merge_output_format"] = "mp4"
+    aria2c = shutil.which("aria2c")
+    if aria2c:
+        opts["external_downloader"] = "aria2c"
+        opts["external_downloader_args"] = {
+            "aria2c": [
+                "-x16",
+                "-s16",
+                "-k1M",
+                "-j16",
+                "--file-allocation=none",
+                "--summary-interval=0",
+                "--max-tries=3",
+            ]
+        }
     cookiefile = os.environ.get("YTDLP_COOKIES")
     if cookiefile and Path(cookiefile).is_file():
         opts["cookiefile"] = cookiefile

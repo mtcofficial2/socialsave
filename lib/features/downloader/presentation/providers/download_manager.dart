@@ -327,15 +327,20 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         // A phone-engine file is already on the device, so the bar finishes
         // that copy. A server fallback is a normal download and starts again.
         final engineDone = waited.fellBack ? null : latest.prepareFraction;
+        final localPrepare = !waited.fellBack &&
+            (kLocalEngine || ((latest.jobId ?? '').startsWith(PhoneEngine.jobPrefix)));
+        final serverPrepared = !waited.fellBack && !localPrepare && engineDone != null;
         task = latest.copyWith(
           downloadUrl: ready.downloadUrl,
           jobId: waited.fellBack ? (ready.jobId ?? '') : (ready.jobId ?? latest.jobId),
           directUrl: ready.directUrl ?? latest.directUrl,
           requestHeaders: waited.fellBack ? (ready.requestHeaders ?? latest.requestHeaders) : latest.requestHeaders,
           totalBytes: ready.filesize ?? latest.totalBytes,
-          clearPhase: engineDone == null && waited.fellBack,
+          clearPhase: engineDone == null,
           phase: engineDone == null ? null : 'saving',
-          prepareFraction: engineDone == null ? null : 0.99,
+          prepareFraction: engineDone == null
+              ? null
+              : (localPrepare ? 0.99 : (serverPrepared ? (engineDone < 0.9 ? 0.9 : engineDone) : 0.99)),
           receivedBytes: engineDone == null ? (waited.fellBack ? 0 : null) : 0,
           bytesPerSecond: 0,
         );
@@ -371,6 +376,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
             cancelToken: attempt,
             startByte: startByte,
             extraHeaders: task.requestHeaders,
+            knownLength: task.totalBytes,
             onProgress: (progress) {
               if (progress.received > startByte) {
                 gotBytes = true;
@@ -426,10 +432,36 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           final yes = _tiktokTasks.contains(readyTask.id);
           if (token.isCancelled) return;
           if (yes) {
-            final working = readyTask.copyWith(phase: 'shareable', bytesPerSecond: 0);
+            final working = readyTask.copyWith(
+              phase: 'shareable',
+              prepareFraction: 0.92,
+              bytesPerSecond: 0,
+            );
             state = state.copyWithTask(working);
             await _signal(working);
             final closePrep = inAppPrepProgress?.call();
+            final prepPoll = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+              try {
+                final prep = await MediaStoreService().uploadPrepProgress();
+                final fraction = (prep['fraction'] as num?)?.toDouble() ?? -1;
+                final current = state.byId(id);
+                if (current == null || current.status != DownloadStatus.running) return;
+                if (fraction < 0) {
+                  if (current.prepareFraction != null) {
+                    state = state.copyWithTask(
+                      current.copyWith(phase: 'shareable', clearPrepareFraction: true),
+                    );
+                  }
+                  return;
+                }
+                final mapped = 0.92 + 0.07 * fraction.clamp(0.0, 1.0);
+                if (mapped > (current.prepareFraction ?? 0)) {
+                  final next = current.copyWith(phase: 'shareable', prepareFraction: mapped);
+                  state = state.copyWithTask(next);
+                  unawaited(_signal(next));
+                }
+              } catch (e) { logQuiet('download_manager', e); }
+            });
             try {
               final ready = await MediaStoreService().makeUploadReady(savedPath);
               if (ready != null && ready.isNotEmpty) {
@@ -437,6 +469,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
                 readyTask = readyTask.copyWith(localPath: ready);
               }
             } catch (e) { logQuiet('download_manager', e); }
+            prepPoll.cancel();
             closePrep?.call();
           }
         }
@@ -461,7 +494,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         unawaited(PhoneBody.vibrate(saved: true));
       }
       final candidate = savedPath;
-      if (candidate != null && File(candidate).existsSync()) {
+      if (candidate != null && await File(candidate).exists()) {
         final String publishPath = candidate;
         unawaited(() async {
           try {
@@ -874,8 +907,16 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       return ticket;
     }
     final repository = ref.read(mediaRepositoryProvider);
-    for (var i = 0; i < 120; i++) {
-      await Future<void>.delayed(const Duration(seconds: 2));
+    var lastProgress = 0.0;
+    // Same wall clock as the old 2 s × 120 loop, with live prepare progress.
+    for (var i = 0; i < 480; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (taskId != null) {
+        final task = state.byId(taskId);
+        if (task == null || !task.status.isActive || task.status == DownloadStatus.paused) {
+          throw const AppException(code: AppErrorCode.unknown, message: 'Download cancelled.');
+        }
+      }
       final status = await repository.getJobStatus(ticket.jobId!);
       if (status.state == DownloadJobState.ready &&
           (status.downloadUrl ?? '').isNotEmpty) {
@@ -893,6 +934,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           message: status.errorMessage ?? ErrorMessages.serverError,
         );
       }
+      lastProgress = _applyJobProgress(taskId, status, lastProgress);
     }
     throw const AppException(
       code: AppErrorCode.timeout,
@@ -949,28 +991,37 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       }
       if (progress > lastProgress) lastProgress = progress;
       if (received > lastReceived) lastReceived = received;
-      final task = taskId == null ? null : state.byId(taskId);
-      if (task != null && task.status == DownloadStatus.running) {
-        final known = task.totalBytes ?? task.format.filesize ?? status.filesize;
-        final engineTotal = status.totalBytes ?? 0;
-        final total = engineTotal > 0 ? engineTotal : known;
-        final bytes = received > 0
-            ? received
-            : (total != null && total > 0 ? (lastProgress * total).round() : 0);
-        final next = task.copyWith(
-          phase: status.phase == 'merging' ? 'merging' : 'preparing',
-          prepareFraction: lastProgress,
-          receivedBytes: bytes,
-          totalBytes: (total != null && total > 0) ? total : null,
-          bytesPerSecond: status.phase == 'merging' ? 0 : (status.speed ?? 0),
-        );
-        if (next != task) {
-          state = state.copyWithTask(next);
-          unawaited(_signal(next));
-        }
-      }
+      _applyJobProgress(taskId, status, lastProgress);
     }
     throw const AppException(code: AppErrorCode.timeout, message: ErrorMessages.timeout);
+  }
+
+  /// Copies server or engine prepare progress onto the task so the bar moves
+  /// before the final file transfer. Returns the monotonic prepare fraction.
+  double _applyJobProgress(String? taskId, DownloadJobStatus status, double lastProgress) {
+    final progress = (status.progress ?? 0).clamp(0.0, 0.99).toDouble();
+    final held = progress > lastProgress ? progress : lastProgress;
+    final task = taskId == null ? null : state.byId(taskId);
+    if (task == null || task.status != DownloadStatus.running) return held;
+    final received = status.downloadedBytes ?? 0;
+    final known = task.totalBytes ?? task.format.filesize ?? status.filesize;
+    final engineTotal = status.totalBytes ?? 0;
+    final total = engineTotal > 0 ? engineTotal : known;
+    final bytes = received > 0
+        ? received
+        : (total != null && total > 0 ? (held * total).round() : task.receivedBytes);
+    final next = task.copyWith(
+      phase: status.phase == 'merging' ? 'merging' : 'preparing',
+      prepareFraction: held,
+      receivedBytes: bytes,
+      totalBytes: (total != null && total > 0) ? total : null,
+      bytesPerSecond: status.phase == 'merging' ? 0 : (status.speed ?? task.bytesPerSecond),
+    );
+    if (next != task) {
+      state = state.copyWithTask(next);
+      unawaited(_signal(next));
+    }
+    return held;
   }
 
   Future<void> _fail(String id, AppException error) async {
@@ -1105,7 +1156,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       if (record.sourceUrl != url) continue;
       if ((record.quality ?? '').toLowerCase() != quality.toLowerCase()) continue;
       final path = record.localPath;
-      if (path == null || !File(path).existsSync()) continue;
+      if (path == null || !await File(path).exists()) continue;
       if (p.extension(path).toLowerCase() != ext) continue;
       return record;
     }

@@ -312,6 +312,16 @@ object PhoneEngine {
         return all.filter { prefs().getLong(SLOW_PREFIX + it, 0L) < now }.ifEmpty { all }
     }
 
+    /** Optional aria2c next to the unpacked engine. Missing binary keeps yt-dlp's native downloader. */
+    private fun aria2cBinary(): File? {
+        val names = listOf(
+            File(app.filesDir, "aria2c"),
+            File(app.applicationInfo.nativeLibraryDir, "aria2c"),
+            File(app.applicationInfo.nativeLibraryDir, "libaria2c.so"),
+        )
+        return names.firstOrNull { it.isFile && it.canExecute() }
+    }
+
     private const val LAST_CLIENT = "yt_last_client"
     private const val SLOW_PREFIX = "yt_slow2_" // v2: ignores marks a network outage set
     private const val SLOW_MS = 15_000L
@@ -486,15 +496,19 @@ object PhoneEngine {
                     .addOption("--retries", 3)
                     .addOption("--fragment-retries", 3)
                     .addOption("--socket-timeout", 25)
-                    // TikTok-ready YouTube is DASH. 16 fragments matches the server.
-                    // Other on-phone downloads stay at 8.
-                    .addOption("--concurrent-fragments", if (formatId == "tiktok") 16 else 8)
+                    // HLS/DASH fragments in parallel. Matches the server and PC engine.
+                    .addOption("--concurrent-fragments", 16)
                     // Fixed 256 KB reads so progress arrives in steady steps
                     // (yt-dlp otherwise doubles its read size: 1, 2, 4 MB...).
                     .addOption("--buffer-size", "256K")
                     .addOption("--no-resize-buffer")
-                    .addOption("-f", selector(formatId, url))
-                    .addOption("-o", File(dir, "media.%(ext)s").absolutePath)
+                aria2cBinary()?.let { bin ->
+                    request.addOption("--downloader", "aria2c")
+                    request.addOption("--downloader-location", bin.parent ?: bin.absolutePath)
+                    request.addOption("--downloader-args", "aria2c:-x16 -s16 -k1M -j16 --file-allocation=none --summary-interval=0 --max-tries=3")
+                }
+                request.addOption("-f", selector(formatId, url))
+                request.addOption("-o", File(dir, "media.%(ext)s").absolutePath)
                 if (infoJson != null) request.addOption("--load-info-json", infoJson.absolutePath)
                 if (formatId == "tiktok") request.addOption("-S", "res:1080,fps:30,vcodec:h264,acodec:aac")
             // Same height in H.264 beats AV1/VP9: the phone has no AV1 chip, so an AV1 pick makes "TikTok-ready" a slow software decode.
