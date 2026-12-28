@@ -194,7 +194,7 @@ func (c *chatRoom) markPushed(ctx context.Context, userID, threadID string, id i
 	}
 	thread.Seen[userID] = cur
 	c.mu.Unlock()
-	c.persist(ctx)
+	c.persistEphemeral(ctx)
 	body, err := json.Marshal(map[string]any{"type": "delivered", "thread": threadID, "id": id})
 	if err == nil {
 		c.live.send(tell, body)
@@ -207,7 +207,7 @@ func (c *chatRoom) touch(ctx context.Context, userID string) {
 	dirty := c.touchLocked(userID)
 	c.mu.Unlock()
 	if dirty {
-		c.persist(ctx)
+		c.persistEphemeral(ctx)
 	}
 }
 

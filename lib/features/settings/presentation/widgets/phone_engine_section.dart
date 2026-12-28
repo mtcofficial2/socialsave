@@ -91,10 +91,8 @@ class _PhoneEngineSectionState extends State<PhoneEngineSection> {
                                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                             Text(
                               !supported && _status.isNotEmpty
-                                  ? 'Needs a 64-bit ARM phone. Links use the SocialSave server.'
-                                  : on
-                                      ? 'Links are analyzed and saved here with yt-dlp and ffmpeg. The server is not used.'
-                                      : 'Off: the SocialSave server prepares videos. On: everything runs on this phone.',
+                                  ? 'Needs a 64-bit ARM phone. This device cannot download videos.'
+                                  : 'Links are analyzed and saved here with yt-dlp and ffmpeg. The server is not used.',
                               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                             ),
                           ],
@@ -189,7 +187,7 @@ class _SetupDialogState extends State<_SetupDialog> {
     return AlertDialog(
       title: const Text('Download on this phone'),
       content: _error != null
-          ? Text('SocialSave could not set up downloading on this phone, so the switch stays off and saves keep using the SocialSave server. Try again later, or update the app.\n\nDetails: $_error')
+          ? Text('SocialSave could not set up downloading on this phone. Try again later, or update the app.\n\nDetails: $_error')
           : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

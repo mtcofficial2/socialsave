@@ -18,6 +18,9 @@ import (
 )
 
 func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
+	if s.refuseHostedDownload(w) {
+		return
+	}
 	var body models.AnalyzeRequest
 	if err := readJSON(w, r, &body); err != nil {
 		writeError(w, err)

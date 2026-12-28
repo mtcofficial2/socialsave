@@ -91,16 +91,7 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
         error: _error,
         loading: _lookup,
         onRetry: pending == null ? null : () => _lookupLink(pending),
-        onTryServer: pending == null || !PhoneEngine.isEngineMessage(_error)
-            ? null
-            : () {
-                PhoneEngine.useServerFor(pending);
-                setState(() {
-                  _error = null;
-                  _lookup = true;
-                });
-                _lookupLink(pending);
-              },
+        onTryServer: null,
       );
     }
     return _PreviewBody(
