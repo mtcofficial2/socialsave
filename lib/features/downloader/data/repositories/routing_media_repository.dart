@@ -30,11 +30,19 @@ class RoutingMediaRepository implements MediaRepository {
   }
 
   Future<void> _requirePhoneEngine() async {
-    if (await PhoneEngine.canRunOnThisPhone()) return;
-    throw const AppException(
-      code: AppErrorCode.platformUnavailable,
-      message: ErrorMessages.onDeviceDownloadsOnly,
-    );
+    if (!await PhoneEngine.canRunOnThisPhone()) {
+      throw const AppException(
+        code: AppErrorCode.platformUnavailable,
+        message: ErrorMessages.onDeviceDownloadsUnsupported,
+      );
+    }
+    // Honor the Settings switch locally. Hosted video downloads stay off.
+    if (!await PhoneEngine.isEnabled()) {
+      throw const AppException(
+        code: AppErrorCode.platformUnavailable,
+        message: ErrorMessages.onDeviceDownloadsOff,
+      );
+    }
   }
 
   @override
@@ -54,7 +62,7 @@ class RoutingMediaRepository implements MediaRepository {
     if (jobId.startsWith(PhoneEngine.jobPrefix)) return PhoneEngine.job(jobId);
     throw const AppException(
       code: AppErrorCode.platformUnavailable,
-      message: ErrorMessages.onDeviceDownloadsOnly,
+      message: ErrorMessages.onDeviceDownloadsOff,
     );
   }
 

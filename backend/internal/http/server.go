@@ -286,16 +286,16 @@ func (s *Server) platforms(w http.ResponseWriter, _ *http.Request) {
 
 // refuseHostedDownload stops the Render API from running yt-dlp or serving
 // video files. The Windows bundled engine sets LOCAL_ENGINE=1 and skips this.
-func (s *Server) refuseHostedDownload(w http.ResponseWriter) bool {
+func (s *Server) refuseHostedDownload(w http.ResponseWriter, r *http.Request) bool {
 	if s.Config.LocalEngine {
 		return false
 	}
-	writeError(w, errs.HostedDownloadsDisabled())
+	writeError(w, errs.HostedDownloadsDisabled(r.Header.Get("X-SocialSave-Version")))
 	return true
 }
 
 func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
-	if s.refuseHostedDownload(w) {
+	if s.refuseHostedDownload(w, r) {
 		return
 	}
 	var body models.AnalyzeRequest
@@ -341,7 +341,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
-	if s.refuseHostedDownload(w) {
+	if s.refuseHostedDownload(w, r) {
 		return
 	}
 	var body models.DownloadRequest
@@ -474,7 +474,7 @@ func (s *Server) writePrepare(w http.ResponseWriter, job jobs.Job, handle provid
 }
 
 func (s *Server) jobStatus(w http.ResponseWriter, r *http.Request) {
-	if s.refuseHostedDownload(w) {
+	if s.refuseHostedDownload(w, r) {
 		return
 	}
 	job, ok := s.Jobs.Get(chi.URLParam(r, "job_id"))
@@ -529,7 +529,7 @@ func externalDownload(rawURL, requestHost string) bool {
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
-	if s.refuseHostedDownload(w) {
+	if s.refuseHostedDownload(w, r) {
 		return
 	}
 	claims, err := s.Tokens.Parse(chi.URLParam(r, "token"))

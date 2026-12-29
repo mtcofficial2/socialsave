@@ -19,6 +19,7 @@ import 'package:social_save/core/utils/formatters.dart';
 import 'package:social_save/shared/widgets/platform_logo.dart';
 import 'package:social_save/shared/widgets/video_thumbnail.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 
 class ActiveDownloadScreen extends ConsumerWidget {
   const ActiveDownloadScreen({super.key, required this.taskId});
@@ -484,6 +485,7 @@ class _FailureCard extends StatelessWidget {
               color: scheme.onErrorContainer,
             ),
           ),
+          OnDeviceDownloadActions(message: message),
           const SizedBox(height: 10),
           if (PhoneEngine.isBotCheck(message)) ...[
             SizedBox(

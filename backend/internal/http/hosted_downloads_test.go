@@ -13,7 +13,7 @@ import (
 func TestHostedModeRejectsVideoDownloadEndpoints(t *testing.T) {
 	app := testApp(t)
 	app.Config.LocalEngine = false
-	want := errs.HostedDownloadsDisabled()
+	want := errs.HostedDownloadsDisabled("")
 
 	cases := []struct {
 		method string
@@ -73,6 +73,33 @@ func TestHostedModeRejectsVideoDownloadEndpoints(t *testing.T) {
 	}
 }
 
+func TestHostedRefusalMentionsSettingsOrApkByVersion(t *testing.T) {
+	app := testApp(t)
+	app.Config.LocalEngine = false
+
+	unknown := httptest.NewRecorder()
+	app.Router().ServeHTTP(unknown, httptest.NewRequest(http.MethodPost, "/api/v1/analyze", strings.NewReader(`{"url":"https://example.com/video.mp4"}`)))
+	if unknown.Code != http.StatusGone || !strings.Contains(unknown.Body.String(), "Download on this phone") || !strings.Contains(unknown.Body.String(), errs.LatestAndroidApkURL) {
+		t.Fatalf("unknown client message: %s", unknown.Body.String())
+	}
+
+	legacy := httptest.NewRecorder()
+	legacyReq := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", strings.NewReader(`{"url":"https://example.com/video.mp4"}`))
+	legacyReq.Header.Set("X-SocialSave-Version", "1.0.36")
+	app.Router().ServeHTTP(legacy, legacyReq)
+	if !strings.Contains(legacy.Body.String(), errs.LatestAndroidApkURL) || strings.Contains(legacy.Body.String(), "Download on this phone") {
+		t.Fatalf("legacy client message: %s", legacy.Body.String())
+	}
+
+	modern := httptest.NewRecorder()
+	modernReq := httptest.NewRequest(http.MethodPost, "/api/v1/analyze", strings.NewReader(`{"url":"https://example.com/video.mp4"}`))
+	modernReq.Header.Set("X-SocialSave-Version", "1.0.131")
+	app.Router().ServeHTTP(modern, modernReq)
+	if !strings.Contains(modern.Body.String(), "Download on this phone") || strings.Contains(modern.Body.String(), errs.LatestAndroidApkURL) {
+		t.Fatalf("settings client message: %s", modern.Body.String())
+	}
+}
+
 func TestLocalEngineStillAllowsAnalyzeValidation(t *testing.T) {
 	app := testApp(t)
 	app.Config.LocalEngine = true
@@ -82,7 +109,7 @@ func TestLocalEngineStillAllowsAnalyzeValidation(t *testing.T) {
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("local engine analyze status %d body %s", response.Code, response.Body.String())
 	}
-	if strings.Contains(response.Body.String(), "Video downloads now run on your device") {
+	if strings.Contains(response.Body.String(), "Download on this phone") {
 		t.Fatal("LOCAL_ENGINE=1 must keep the download API open")
 	}
 	playlist := httptest.NewRecorder()

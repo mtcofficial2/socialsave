@@ -33,6 +33,9 @@ void main() {
         ),
       ),
     );
+    expect(ErrorMessages.onDeviceDownloadsOnly, contains(ErrorMessages.latestAndroidApkUrl));
+    expect(ErrorMessages.onDeviceDownloadsOff, contains('Open Settings'));
+    expect(ErrorMessages.onDeviceDownloadsUnsupported, isNot(contains(ErrorMessages.latestAndroidApkUrl)));
   });
 
   test('phone playlist JSON becomes public watch links', () {
