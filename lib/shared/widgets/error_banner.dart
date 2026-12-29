@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:social_save/core/engine/phone_engine.dart';
+import 'package:social_save/core/errors/error_messages.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
 import 'package:social_save/core/utils/open_link.dart';
 import 'package:social_save/shared/widgets/on_device_download_actions.dart';
@@ -43,7 +44,12 @@ class ErrorBanner extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _ErrorText(message: PhoneEngine.display(message)),
+                  _ErrorText(
+                    message: ErrorMessages.isOnDeviceDownloadRefusal(message)
+                        ? ErrorMessages.displayOnDeviceRefusal(PhoneEngine.display(message))
+                        : PhoneEngine.display(message),
+                    linkify: !ErrorMessages.isOnDeviceDownloadRefusal(message),
+                  ),
                   OnDeviceDownloadActions(message: message),
                 ],
               ),
@@ -85,9 +91,10 @@ class ErrorBanner extends StatelessWidget {
 }
 
 class _ErrorText extends StatelessWidget {
-  const _ErrorText({required this.message});
+  const _ErrorText({required this.message, this.linkify = true});
 
   final String message;
+  final bool linkify;
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +103,9 @@ class _ErrorText extends StatelessWidget {
           color: scheme.onErrorContainer,
           height: 1.4,
         );
+    if (!linkify) {
+      return Text(message, style: style);
+    }
     final match = RegExp(r'https://[^\s]+').firstMatch(message);
     if (match == null) {
       return Text(message, style: style);

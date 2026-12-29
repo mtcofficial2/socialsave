@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:social_save/core/config/build_flags.dart';
 import 'package:social_save/core/engine/phone_engine.dart';
+import 'package:social_save/core/errors/error_messages.dart';
 import 'package:social_save/shared/widgets/page_layout.dart';
 import 'package:social_save/core/di/providers.dart';
 import 'package:social_save/core/theme/app_colors.dart';
@@ -478,7 +479,9 @@ class _FailureCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            PhoneEngine.display(message),
+            ErrorMessages.isOnDeviceDownloadRefusal(message)
+                ? ErrorMessages.displayOnDeviceRefusal(PhoneEngine.display(message))
+                : PhoneEngine.display(message),
             style: TextStyle(
               fontSize: 13,
               height: 1.35,

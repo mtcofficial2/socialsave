@@ -24,6 +24,11 @@ class ErrorMessages {
   static const String latestAndroidApkUrl =
       'https://github.com/mtcofficial2/socialsave/releases/latest/download/SocialSave.apk';
 
+  /// GitHub page for the newest published build. The in-app download button
+  /// opens this page so the person can pick the APK.
+  static const String latestAndroidReleasePage =
+      'https://github.com/mtcofficial2/socialsave/releases/latest';
+
   static const String onDeviceDownloadsOnly =
       'Video downloads now run on your device. Open Settings and turn on Download on this phone (no server). If this version has no such setting, install the latest APK: $latestAndroidApkUrl';
 
@@ -38,7 +43,18 @@ class ErrorMessages {
         message == onDeviceDownloadsOff ||
         message == onDeviceDownloadsUnsupported ||
         message.contains('Download on this phone') ||
-        message.contains(latestAndroidApkUrl);
+        message.contains(latestAndroidApkUrl) ||
+        message.contains('install the latest APK') ||
+        message.contains('cannot download videos on the phone');
+  }
+
+  /// Refusal text with the raw download URL removed. The button is the action.
+  static String displayOnDeviceRefusal(String message) {
+    var text = message.replaceAll(latestAndroidApkUrl, '').trim();
+    text = text.replaceAll(RegExp(r'Install the latest APK:\s*$'), '').trim();
+    text = text.replaceAll(RegExp(r'\s{2,}'), ' ');
+    if (text.endsWith(':')) text = text.substring(0, text.length - 1).trim();
+    return text;
   }
 
   static const String platformDisabled =

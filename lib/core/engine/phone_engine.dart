@@ -219,10 +219,10 @@ class PhoneEngine {
     }
   }
 
-  static Future<MediaInfo> analyze(String url) async {
+  static Future<MediaInfo> analyze(String url, {bool refresh = false}) async {
     String raw;
     try {
-      raw = await _channel.invokeMethod<String>('info', {'url': url}) ?? '';
+      raw = await _channel.invokeMethod<String>('info', {'url': url, 'refresh': refresh}) ?? '';
     } catch (e) {
       throw _error(e);
     }
@@ -394,8 +394,11 @@ class PhoneEngine {
     final buckets = <int, Map>{};
     for (final f in all) {
       final h = MediaFormat.parseInt(f['height']);
+      final w = MediaFormat.parseInt(f['width']);
       if (!_hasV(f) || h == null || h <= 0) continue;
-      final bucket = _steps.firstWhere((s) => h <= s, orElse: () => 2160);
+      // The "p" number is the short side, so a 1080x1920 Short is 1080p.
+      final shortSide = (w != null && w > 0 && w < h) ? w : h;
+      final bucket = _steps.firstWhere((s) => shortSide <= s, orElse: () => 2160);
       final cur = buckets[bucket];
       if (cur == null || _tbr(f) > _tbr(cur)) buckets[bucket] = f;
     }

@@ -22,7 +22,7 @@ class OnDeviceMediaRepository implements MediaRepository {
   }
 
   @override
-  Future<MediaInfo> analyze(String url) async => _refuse();
+  Future<MediaInfo> analyze(String url, {bool refresh = false}) async => _refuse();
 
   @override
   Future<DownloadTicket> requestDownload({

@@ -23,7 +23,8 @@ class MediaRepositoryImpl implements MediaRepository {
   final UrlValidator _urlValidator;
 
   @override
-  Future<MediaInfo> analyze(String url) async {
+  Future<MediaInfo> analyze(String url, {bool refresh = false}) async {
+    // The Windows local engine keeps its own short extract cache.
     final normalized = _requireValidUrl(url);
     await _requireNetwork();
     return _apiClient.analyze(normalized);
