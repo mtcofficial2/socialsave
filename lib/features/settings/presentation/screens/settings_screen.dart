@@ -40,13 +40,75 @@ import 'package:social_save/features/settings/presentation/widgets/engine_sectio
 import 'package:social_save/features/settings/presentation/widgets/phone_engine_section.dart';
 import 'package:social_save/features/settings/presentation/widgets/storage_section.dart';
 import 'package:social_save/shared/widgets/app_snack.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _scroll = ScrollController();
+  final _phoneEngineKey = GlobalKey();
+  bool _focusOnDevice = false;
+  bool _highlightOnDevice = false;
+
+  @override
+  void initState() {
+    super.initState();
+    OnDeviceSettingsFocus.ticks.addListener(_onFocusTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _consumeFocusRequest();
+  }
+
+  @override
+  void dispose() {
+    OnDeviceSettingsFocus.ticks.removeListener(_onFocusTick);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onFocusTick() {
+    if (!mounted) return;
+    _consumeFocusRequest();
+  }
+
+  void _consumeFocusRequest() {
+    final query = GoRouter.maybeOf(context)?.state.uri.queryParameters['focus'];
+    final pending = OnDeviceSettingsFocus.take();
+    if (!pending && (query != 'on-device' || _focusOnDevice)) return;
+    setState(() {
+      _focusOnDevice = true;
+      _highlightOnDevice = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToPhoneEngine());
+  }
+
+  Future<void> _scrollToPhoneEngine() async {
+    await Future<void>.delayed(AppDurations.normal);
+    if (!mounted) return;
+    final target = _phoneEngineKey.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        duration: AppDurations.normal,
+        alignment: 0.15,
+        curve: Curves.easeOutCubic,
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    if (mounted) setState(() => _highlightOnDevice = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider);
     final controller = ref.read(settingsControllerProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
@@ -54,6 +116,7 @@ class SettingsScreen extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(bottom: false, 
         child: ListView(
+          controller: _scroll,
           padding: pagePadding(context, top: 12, bottom: 32 + MediaQuery.paddingOf(context).bottom),
           children: [
             Text('Settings', style: pageTitleStyle(context)),
@@ -452,7 +515,7 @@ class SettingsScreen extends ConsumerWidget {
                 // Niche tools live together under Advanced, collapsed by
                 // default. Search still finds everything inside it.
                 if (!kIsWeb)
-                  _Sec(title: 'Advanced', initiallyOpen: false, keys: 'advanced photo image camera metadata picture internet exif engine library backup restore index computer', child: Column(
+                  _Sec(title: 'Advanced', initiallyOpen: false, forceOpen: _focusOnDevice, keys: 'advanced photo image camera metadata picture internet exif engine library backup restore index computer', child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _groupTitle(context, Icons.photo_camera_outlined, 'Photos'),
@@ -470,8 +533,26 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: AppSpacing.lg),
             if (!kLocalEngine && Plat.isAndroid)
-              PhoneEngineSection(
-                title: _groupTitle(context, Icons.memory_rounded, 'Download engine'),
+              KeyedSubtree(
+                key: _phoneEngineKey,
+                child: AnimatedContainer(
+                  key: const ValueKey('phone-engine-highlight'),
+                  duration: AppDurations.normal,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _highlightOnDevice ? scheme.primary : Colors.transparent,
+                      width: 2,
+                    ),
+                    color: _highlightOnDevice
+                        ? scheme.primary.withValues(alpha: 0.12)
+                        : Colors.transparent,
+                  ),
+                  child: PhoneEngineSection(
+                    title: _groupTitle(context, Icons.memory_rounded, 'Download engine'),
+                  ),
+                ),
               ),
             if (kLocalEngine)
               EngineSection(
@@ -1055,9 +1136,16 @@ class _SettingsSearch extends StatelessWidget {
 /// A settings group that can be collapsed and is hidden when it does not
 /// match the search box.
 class _Sec extends StatefulWidget {
-  const _Sec({required this.title, required this.keys, required this.child, this.initiallyOpen = true});
+  const _Sec({
+    required this.title,
+    required this.keys,
+    required this.child,
+    this.initiallyOpen = true,
+    this.forceOpen = false,
+  });
   final String title;
   final bool initiallyOpen;
+  final bool forceOpen;
   final String keys;
   final Widget child;
 
@@ -1066,7 +1154,15 @@ class _Sec extends StatefulWidget {
 }
 
 class _SecState extends State<_Sec> {
-  late bool _open = widget.initiallyOpen;
+  late bool _open = widget.initiallyOpen || widget.forceOpen;
+
+  @override
+  void didUpdateWidget(covariant _Sec oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.forceOpen && !_open) {
+      setState(() => _open = true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1075,7 +1171,7 @@ class _SecState extends State<_Sec> {
       builder: (context, q, _) {
         final hay = '${widget.title} ${widget.keys}'.toLowerCase();
         if (q.isNotEmpty && !hay.contains(q)) return const SizedBox.shrink();
-        final open = _open || q.isNotEmpty;
+        final open = _open || q.isNotEmpty || widget.forceOpen;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

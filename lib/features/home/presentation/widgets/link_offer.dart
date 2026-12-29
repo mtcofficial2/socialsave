@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:social_save/core/di/providers.dart';
 import 'package:social_save/core/errors/error_messages.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 import 'package:social_save/core/errors/exceptions.dart';
 import 'package:social_save/core/notifications/notification_service.dart';
 import 'package:social_save/core/platform/plat.dart';
@@ -194,7 +195,14 @@ class _OfferSheetState extends ConsumerState<_OfferSheet> {
       body = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: muted)),
+          Text(
+            ErrorMessages.isOnDeviceDownloadRefusal(_error!)
+                ? ErrorMessages.displayOnDeviceRefusal(_error!)
+                : _error!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted),
+          ),
+          OnDeviceDownloadActions(message: _error!),
           const SizedBox(height: 8),
           TextButton(
             onPressed: () {
@@ -257,7 +265,13 @@ class _OfferSheetState extends ConsumerState<_OfferSheet> {
         ],
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(_error!, style: TextStyle(fontSize: 12.5, color: scheme.error)),
+          Text(
+            ErrorMessages.isOnDeviceDownloadRefusal(_error!)
+                ? ErrorMessages.displayOnDeviceRefusal(_error!)
+                : _error!,
+            style: TextStyle(fontSize: 12.5, color: scheme.error),
+          ),
+          OnDeviceDownloadActions(message: _error!),
         ],
       ]);
     }

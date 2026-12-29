@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:social_save/core/di/providers.dart';
+import 'package:social_save/core/errors/error_messages.dart';
 import 'package:social_save/core/errors/exceptions.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 import 'package:social_save/core/utils/set_link.dart';
 import 'package:social_save/core/utils/together.dart';
 import 'package:social_save/features/downloader/follow_creator.dart';
@@ -371,17 +373,25 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       return EmptyState(
         icon: Icons.playlist_remove_rounded,
         title: 'Could not open this set',
-        message: _error!,
-        action: FilledButton.icon(
-          onPressed: () {
-            setState(() {
-              _loading = true;
-              _error = null;
-            });
-            _load();
-          },
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Try again'),
+        message: ErrorMessages.isOnDeviceDownloadRefusal(_error!)
+            ? ErrorMessages.displayOnDeviceRefusal(_error!)
+            : _error!,
+        action: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OnDeviceDownloadActions(message: _error!),
+            FilledButton.icon(
+              onPressed: () {
+                setState(() {
+                  _loading = true;
+                  _error = null;
+                });
+                _load();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Try again'),
+            ),
+          ],
         ),
       );
     }

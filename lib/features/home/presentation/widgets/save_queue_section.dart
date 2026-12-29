@@ -3,7 +3,9 @@ import 'package:social_save/shared/widgets/glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:social_save/features/home/presentation/providers/home_controller.dart';
 import 'package:social_save/features/home/presentation/providers/save_queue.dart';
+import 'package:social_save/core/errors/error_messages.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 
 class SaveQueueSection extends ConsumerWidget {
   const SaveQueueSection({super.key});
@@ -42,29 +44,42 @@ class SaveQueueSection extends ConsumerWidget {
               SavePhase.done => 'Done',
               SavePhase.failed => 'Failed',
             };
+            final detail = item.detail ?? item.url;
+            final refusal = item.phase == SavePhase.failed &&
+                ErrorMessages.isOnDeviceDownloadRefusal(detail);
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassCard(
-                child: ListTile(
-                  title: Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    item.detail ?? item.url,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: item.phase == SavePhase.failed
-                          ? scheme.error
-                          : scheme.primary,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      title: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        refusal ? ErrorMessages.displayOnDeviceRefusal(detail) : detail,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(
+                        label,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: item.phase == SavePhase.failed
+                              ? scheme.error
+                              : scheme.primary,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (refusal)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: OnDeviceDownloadActions(message: detail),
+                      ),
+                  ],
                 ),
               ),
             );
