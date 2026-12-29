@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:social_save/core/engine/phone_engine.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
+import 'package:social_save/core/utils/open_link.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 
 class ErrorBanner extends StatelessWidget {
   const ErrorBanner({
@@ -38,12 +40,12 @@ class ErrorBanner extends StatelessWidget {
             Icon(Icons.error_outline_rounded, color: scheme.error, size: 20),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                PhoneEngine.display(message),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: scheme.onErrorContainer,
-                      height: 1.4,
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ErrorText(message: PhoneEngine.display(message)),
+                  OnDeviceDownloadActions(message: message),
+                ],
               ),
             ),
             if (onRetry != null ||
@@ -77,6 +79,51 @@ class ErrorBanner extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ErrorText extends StatelessWidget {
+  const _ErrorText({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: scheme.onErrorContainer,
+          height: 1.4,
+        );
+    final match = RegExp(r'https://[^\s]+').firstMatch(message);
+    if (match == null) {
+      return Text(message, style: style);
+    }
+    final url = match.group(0)!;
+    final before = message.substring(0, match.start);
+    final after = message.substring(match.end);
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: before),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: GestureDetector(
+              onTap: () => openWebLink(url),
+              child: Text(
+                url,
+                style: style?.copyWith(
+                  decoration: TextDecoration.underline,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          TextSpan(text: after),
+        ],
       ),
     );
   }

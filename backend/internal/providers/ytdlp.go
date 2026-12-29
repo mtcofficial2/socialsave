@@ -163,6 +163,13 @@ func (r *Runner) Download(ctx context.Context, rawURL, formatID string, cfg conf
 	var tracker *ProgressTracker
 	if progress != nil {
 		tracker = NewProgressTracker(progress)
+		if v, ok := extractCache.Load(rawURL); ok {
+			if c := v.(cachedInfo); time.Since(c.at) < extractCacheTTL {
+				if size := c.info.size(); size != nil {
+					tracker.SetExpectedTotal(*size)
+				}
+			}
+		}
 	}
 	for _, extra := range attemptArgs(rawURL) {
 		clearPartials(workDir)
@@ -528,11 +535,14 @@ func downloadArgs(rawURL string, cfg config.Config, selector, out, ffmpeg, forma
 		// (TikTok went 58% -> 97% in one step). Steady pieces = steady bar.
 		"--buffer-size", "256K",
 		"--no-resize-buffer",
+	}
+	args = append(args, aria2cArgs()...)
+	args = append(args,
 		"--max-filesize", strconv.FormatInt(cfg.MaxDownloadBytes, 10),
 		"--user-agent", browserUA,
 		"-f", selector,
 		"-o", out,
-	}
+	)
 	if ffmpeg != "" {
 		args = append(args, "--ffmpeg-location", ffmpeg)
 		switch quality, _ := SplitWebFormat(formatID); quality {

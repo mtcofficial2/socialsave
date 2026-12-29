@@ -21,8 +21,25 @@ class ErrorMessages {
   static const String platformUnavailable =
       'The source platform is temporarily unavailable. Try again later.';
 
+  static const String latestAndroidApkUrl =
+      'https://github.com/mtcofficial2/socialsave/releases/latest/download/SocialSave.apk';
+
   static const String onDeviceDownloadsOnly =
-      'Video downloads now run on your device. Please update Social Save or enable on-device downloads in Settings.';
+      'Video downloads now run on your device. Open Settings and turn on Download on this phone (no server). If this version has no such setting, install the latest APK: $latestAndroidApkUrl';
+
+  static const String onDeviceDownloadsOff =
+      'On-device downloads are turned off. Open Settings and turn on Download on this phone (no server).';
+
+  static const String onDeviceDownloadsUnsupported =
+      'This phone cannot run on-device downloads. A 64-bit ARM phone is required.';
+
+  static bool isOnDeviceDownloadRefusal(String message) {
+    return message == onDeviceDownloadsOnly ||
+        message == onDeviceDownloadsOff ||
+        message == onDeviceDownloadsUnsupported ||
+        message.contains('Download on this phone') ||
+        message.contains(latestAndroidApkUrl);
+  }
 
   static const String platformDisabled =
       'This platform is turned off in the current configuration.';

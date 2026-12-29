@@ -43,7 +43,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     final history = ref.watch(downloadsControllerProvider);
-    final tasks = ref.watch(downloadManagerProvider).tasks.values.toList();
+    // Progress ticks change bytes, not this key, so the history list stays put.
+    ref.watch(downloadManagerProvider.select(_downloadQueueKey));
+    final tasks = ref.read(downloadManagerProvider).tasks.values.toList();
     final active = tasks.where((task) => task.status.isActive).toList();
     final waiting = tasks.where((task) =>
         task.status == DownloadStatus.queued ||
@@ -51,8 +53,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
         task.status == DownloadStatus.waitingPower ||
         task.status == DownloadStatus.paused).toList();
     final failed = tasks.where((task) => task.status == DownloadStatus.failed).toList();
-    final scheme = Theme.of(context).colorScheme;
-    final formatters = ref.watch(formattersProvider);
 
     return Scaffold(
       body: SafeArea(bottom: false, 
@@ -200,156 +200,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                           padding: pagePadding(context, top: 8, bottom: 24 + MediaQuery.paddingOf(context).bottom),
                           children: [
                             if (queue.isNotEmpty)
-                              ...queue.map((task) {
-                                final pct = (task.progress * 100).round();
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: GlassCard(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(AppSpacing.lg),
-                                      child: Column(
-                                        children: [
-                                          Row(
-                                            children: [
-                                              SizedBox(
-                                                width: 72,
-                                                height: 72,
-                                                child: Stack(
-                                                  fit: StackFit.expand,
-                                                  children: [
-                                                    VideoThumbnail(
-                                                      url: task.thumbnailUrl,
-                                                      height: 72,
-                                                      borderRadius: 12,
-                                                    ),
-                                                    ColoredBox(
-                                                      color: scheme.primary.withValues(alpha: 0.35),
-                                                      child: Center(
-                                                        child: Text(
-                                                          '$pct%',
-                                                          style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontWeight: FontWeight.w800,
-                                                            fontSize: 12,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(width: AppSpacing.md),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        Text(
-                                                          task.platform.displayName,
-                                                          style: TextStyle(
-                                                            fontWeight: FontWeight.w700,
-                                                            fontSize: 12,
-                                                            color: AppColors.readableBrand(
-                                                              AppColors.platformColor(task.platform),
-                                                              scheme,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const Spacer(),
-                                                        Text(
-                                                          formatters.speed(task.bytesPerSecond),
-                                                          style: TextStyle(
-                                                            color: scheme.primary,
-                                                            fontWeight: FontWeight.w700,
-                                                            fontSize: 12,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: AppSpacing.xs),
-                                                    Text(
-                                                      task.title,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontWeight: FontWeight.w700,
-                                                        fontSize: 15,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      '${formatters.bytes(task.receivedBytes)} / ${formatters.bytes(task.totalBytes)}',
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: scheme.onSurfaceVariant,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      (task.errorMessage != null && task.errorMessage!.isNotEmpty)
-                                                          ? task.errorMessage!
-                                                          : task.status.label,
-                                                      maxLines: 2,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: scheme.onSurfaceVariant,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              Column(
-                                                children: [
-                                                  if (task.status.canResume)
-                                                    IconButton(
-                                                      tooltip: 'Resume',
-                                                      onPressed: () => ref
-                                                          .read(downloadManagerProvider.notifier)
-                                                          .resume(task.id),
-                                                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                                                    ),
-                                                  IconButton(
-                                                    tooltip: 'Pause',
-                                                    onPressed: task.status.canPause
-                                                        ? () => ref
-                                                            .read(downloadManagerProvider.notifier)
-                                                            .pause(task.id)
-                                                        : null,
-                                                    icon: const Icon(Icons.pause, size: 18),
-                                                  ),
-                                                  IconButton(
-                                                    tooltip: 'Cancel download',
-                                                    onPressed: () => ref
-                                                        .read(downloadManagerProvider.notifier)
-                                                        .cancel(task.id),
-                                                    icon: Icon(Icons.close, size: 18, color: scheme.error),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: AppSpacing.md),
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(99),
-                                            // Glides between updates instead of stepping.
-                                            child: TweenAnimationBuilder<double>(
-                                              tween: Tween<double>(end: task.progress),
-                                              duration: const Duration(milliseconds: 450),
-                                              curve: Curves.easeOut,
-                                              builder: (context, value, _) => LinearProgressIndicator(
-                                                value: value,
-                                                minHeight: 6,
-                                                color: scheme.primary,
-                                                backgroundColor: scheme.surfaceContainerHigh,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }),
+                              ...queue.map((task) => _ActiveQueueCard(taskId: task.id)),
                             ...problems.map((task) => _FailedCard(task: task)),
                             if (records.any((record) => record.id.startsWith(LibrarySync.idPrefix)))
                               Align(
@@ -476,6 +327,180 @@ class _FilterChip extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _downloadQueueKey(DownloadManagerState state) {
+  final parts = <String>[];
+  for (final task in state.tasks.values) {
+    if (task.status == DownloadStatus.completed || task.status == DownloadStatus.cancelled) {
+      continue;
+    }
+    parts.add('${task.id}:${task.status.name}');
+  }
+  parts.sort();
+  return parts.join('|');
+}
+
+class _ActiveQueueCard extends ConsumerWidget {
+  const _ActiveQueueCard({required this.taskId});
+
+  final String taskId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final task = ref.watch(downloadManagerProvider.select((state) => state.byId(taskId)));
+    if (task == null) return const SizedBox.shrink();
+    final formatters = ref.watch(formattersProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final known = task.progressOrNull;
+    final pct = known == null ? null : (known * 100).round();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassCard(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        VideoThumbnail(
+                          url: task.thumbnailUrl,
+                          height: 72,
+                          borderRadius: 12,
+                        ),
+                        ColoredBox(
+                          color: scheme.primary.withValues(alpha: 0.35),
+                          child: Center(
+                            child: Text(
+                              pct == null ? '…' : '$pct%',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              task.platform.displayName,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: AppColors.readableBrand(
+                                  AppColors.platformColor(task.platform),
+                                  scheme,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              formatters.speed(task.bytesPerSecond),
+                              style: TextStyle(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          task.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        Text(
+                          '${formatters.bytes(task.receivedBytes)} / ${formatters.bytes(task.totalBytes)}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          (task.errorMessage != null && task.errorMessage!.isNotEmpty)
+                              ? task.errorMessage!
+                              : task.status.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      if (task.status.canResume)
+                        IconButton(
+                          tooltip: 'Resume',
+                          onPressed: () => ref.read(downloadManagerProvider.notifier).resume(task.id),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        ),
+                      IconButton(
+                        tooltip: 'Pause',
+                        onPressed: task.status.canPause
+                            ? () => ref.read(downloadManagerProvider.notifier).pause(task.id)
+                            : null,
+                        icon: const Icon(Icons.pause, size: 18),
+                      ),
+                      IconButton(
+                        tooltip: 'Cancel download',
+                        onPressed: () => ref.read(downloadManagerProvider.notifier).cancel(task.id),
+                        icon: Icon(Icons.close, size: 18, color: scheme.error),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: known == null
+                    ? LinearProgressIndicator(
+                        minHeight: 6,
+                        color: scheme.primary,
+                        backgroundColor: scheme.surfaceContainerHigh,
+                      )
+                    : TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: known),
+                        duration: const Duration(milliseconds: 450),
+                        curve: Curves.easeOut,
+                        builder: (context, value, _) => LinearProgressIndicator(
+                          value: value,
+                          minHeight: 6,
+                          color: scheme.primary,
+                          backgroundColor: scheme.surfaceContainerHigh,
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       ),

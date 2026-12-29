@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:social_save/core/config/build_flags.dart';
+import 'package:social_save/core/constants/app_constants.dart';
 import 'package:social_save/core/config/env_config.dart';
 import 'package:social_save/core/engine/local_engine.dart';
 import 'package:social_save/core/errors/error_mapper.dart';
@@ -26,6 +27,7 @@ class DioClient {
                 headers: {
                   'Accept': 'application/json',
                   'Content-Type': 'application/json',
+                  'X-SocialSave-Version': AppConstants.appVersion,
                   if (EnvConfig.hasApiKey)
                     'Authorization': 'Bearer ${EnvConfig.apiKey}',
                 },

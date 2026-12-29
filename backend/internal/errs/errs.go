@@ -1,7 +1,10 @@
 // Package errs is the JSON error contract shared with the Flutter client.
 package errs
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // Error is a coded API failure. StatusCode is the HTTP status.
 type Error struct {
@@ -101,16 +104,66 @@ func PlatformUnavailable(message string) *Error {
 	return newError("platform_unavailable", message, http.StatusServiceUnavailable)
 }
 
+// LatestAndroidApkURL is the stable GitHub download for the newest published APK.
+const LatestAndroidApkURL = "https://github.com/mtcofficial2/socialsave/releases/latest/download/SocialSave.apk"
+
 // HostedDownloadsDisabled is returned by the Render API. Video analyze and
 // download now run on the phone or the Windows engine, never on the hosted
 // server. HTTP 410 is used so older apps show this message instead of
 // treating 503 as a cold start and retrying.
-func HostedDownloadsDisabled() *Error {
-	return newError(
-		"platform_unavailable",
-		"Video downloads now run on your device. Please update Social Save or enable on-device downloads in Settings.",
-		http.StatusGone,
-	)
+//
+// Released clients do not send an app version, so the default text names both
+// the Settings switch (present since 1.0.37) and the latest APK. A client that
+// sends X-SocialSave-Version gets a shorter message for that version.
+func HostedDownloadsDisabled(version string) *Error {
+	return newError("platform_unavailable", hostedDownloadMessage(version), http.StatusGone)
+}
+
+func hostedDownloadMessage(version string) string {
+	switch clientDownloadKind(version) {
+	case "legacy":
+		return "This Social Save version cannot download videos on the phone. Install the latest APK: " + LatestAndroidApkURL
+	case "settings":
+		return "On-device downloads are turned off. Open Settings and turn on Download on this phone (no server)."
+	default:
+		return "Video downloads now run on your device. Open Settings and turn on Download on this phone (no server). If this version has no such setting, install the latest APK: " + LatestAndroidApkURL
+	}
+}
+
+func clientDownloadKind(version string) string {
+	major, minor, patch, ok := parseSemver(version)
+	if !ok {
+		return "unknown"
+	}
+	if major > 1 || (major == 1 && minor > 0) || (major == 1 && minor == 0 && patch >= 37) {
+		return "settings"
+	}
+	return "legacy"
+}
+
+func parseSemver(raw string) (int, int, int, bool) {
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimPrefix(raw, "v")
+	raw = strings.TrimPrefix(raw, "V")
+	if raw == "" {
+		return 0, 0, 0, false
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) < 2 {
+		return 0, 0, 0, false
+	}
+	nums := [3]int{}
+	for i := 0; i < 3 && i < len(parts); i++ {
+		n := 0
+		for _, c := range parts[i] {
+			if c < '0' || c > '9' {
+				break
+			}
+			n = n*10 + int(c-'0')
+		}
+		nums[i] = n
+	}
+	return nums[0], nums[1], nums[2], true
 }
 
 func RateLimited() *Error {

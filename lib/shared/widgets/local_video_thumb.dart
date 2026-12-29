@@ -49,7 +49,7 @@ class _LocalVideoThumbState extends State<LocalVideoThumb> {
       return;
     }
     final cached = _memory[widget.cacheKey];
-    if (cached != null && File(cached).existsSync()) {
+    if (cached != null && await File(cached).exists()) {
       setState(() {
         _file = cached;
         _loading = false;
@@ -83,12 +83,14 @@ class _LocalVideoThumbState extends State<LocalVideoThumb> {
         borderRadius: BorderRadius.circular(widget.borderRadius),
         child: ColoredBox(
           color: scheme.surfaceContainerHigh,
-          child: !kIsWeb && file != null && File(file).existsSync()
+          child: !kIsWeb && file != null
               ? Image.file(
                   File(file),
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
+                  cacheWidth: 480,
+                  errorBuilder: (_, _, _) => Icon(Icons.videocam_outlined, color: scheme.outline),
                 )
               : Center(
                   child: _loading

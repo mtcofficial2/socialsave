@@ -45,6 +45,7 @@ abstract class FileDownloader {
     required CancelToken cancelToken,
     int startByte = 0,
     Map<String, String>? extraHeaders,
+    int? knownLength,
     void Function(DownloadProgress progress)? onProgress,
   });
 }
@@ -72,11 +73,12 @@ class LocalAwareFileDownloader implements FileDownloader {
     required CancelToken cancelToken,
     int startByte = 0,
     Map<String, String>? extraHeaders,
+    int? knownLength,
     void Function(DownloadProgress progress)? onProgress,
   }) async {
     if (!isLocal(url)) {
       return _remote.download(url: url, savePath: savePath, cancelToken: cancelToken,
-          startByte: startByte, extraHeaders: extraHeaders, onProgress: onProgress);
+          startByte: startByte, extraHeaders: extraHeaders, knownLength: knownLength, onProgress: onProgress);
     }
     final source = File(Uri.parse(url).toFilePath());
     if (!await source.exists()) {
@@ -206,21 +208,14 @@ class DioFileDownloader implements FileDownloader {
     required CancelToken cancelToken,
     int startByte = 0,
     Map<String, String>? extraHeaders,
+    int? knownLength,
     void Function(DownloadProgress progress)? onProgress,
   }) async {
     final file = File(savePath);
     await file.parent.create(recursive: true);
-    if (startByte == 0) {
-      final probe = await this.probe(
-        url,
-        cancelToken: cancelToken,
-        extraHeaders: extraHeaders,
-      );
-      final length = probe.contentLength;
-      if (!_isLan(url) &&
-          probe.supportsResume &&
-          length != null &&
-          length >= 2 * 1024 * 1024) {
+    if (startByte == 0 && !_isLan(url)) {
+      final length = knownLength;
+      if (length != null && length >= 2 * 1024 * 1024) {
         try {
           await _downloadParallel(
             url: url,
@@ -231,12 +226,56 @@ class DioFileDownloader implements FileDownloader {
             onProgress: onProgress,
           );
           return;
-        } on AppException {
-          rethrow;
-        } on DioException {
-          rethrow;
-        } catch (_) {
+        } catch (error) {
           if (cancelToken.isCancelled) rethrow;
+          if (await file.exists()) {
+            try {
+              await file.delete();
+            } catch (_) {}
+          }
+          // Range requests were refused or the size was stale: one stream.
+        }
+      } else if (length == null) {
+        final discovery = CancelToken();
+        unawaited(cancelToken.whenCancel.then((_) {
+          if (!discovery.isCancelled) discovery.cancel();
+        }));
+        final opened = await _openGet(
+          url: url,
+          cancelToken: discovery,
+          extraHeaders: extraHeaders,
+        );
+        final discovered = _lengthFromHeaders(opened.headers);
+        if (discovered != null && discovered >= 2 * 1024 * 1024) {
+          if (!discovery.isCancelled) discovery.cancel('parallel');
+          try {
+            await _downloadParallel(
+              url: url,
+              file: file,
+              length: discovered,
+              cancelToken: cancelToken,
+              extraHeaders: extraHeaders,
+              onProgress: onProgress,
+            );
+            return;
+          } catch (error) {
+            if (cancelToken.isCancelled) rethrow;
+            if (await file.exists()) {
+              try {
+                await file.delete();
+              } catch (_) {}
+            }
+          }
+        } else {
+          await _downloadSingleFromResponse(
+            url: url,
+            file: file,
+            cancelToken: cancelToken,
+            startByte: 0,
+            response: opened,
+            onProgress: onProgress,
+          );
+          return;
         }
       }
     }
@@ -250,6 +289,32 @@ class DioFileDownloader implements FileDownloader {
     );
   }
 
+  Future<Response<ResponseBody>> _openGet({
+    required String url,
+    required CancelToken cancelToken,
+    Map<String, String>? extraHeaders,
+    String? range,
+  }) {
+    return _dio.get<ResponseBody>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        followRedirects: true,
+        maxRedirects: 5,
+        headers: {
+          if (extraHeaders != null) ...extraHeaders,
+          if (range != null) 'Range': range,
+        },
+      ),
+    );
+  }
+
+  int? _lengthFromHeaders(Headers headers) {
+    return _totalFromContentRange(headers.value('content-range')) ??
+        int.tryParse(headers.value('content-length') ?? '');
+  }
+
   Future<void> _downloadParallel({
     required String url,
     required File file,
@@ -260,26 +325,24 @@ class DioFileDownloader implements FileDownloader {
   }) async {
     final ranges = planByteRanges(length, 8);
     final received = List<int>.filled(ranges.length, 0);
-    final partFiles = <File>[
-      for (var part = 0; part < ranges.length; part++) File('${file.path}.part$part'),
-    ];
     var lastEmit = DateTime.fromMillisecondsSinceEpoch(0);
+    final prep = await file.open(mode: FileMode.write);
+    try {
+      await prep.truncate(length);
+    } finally {
+      await prep.close();
+    }
     try {
       await Future.wait(<Future<void>>[
         for (var part = 0; part < ranges.length; part++)
           () async {
             final range = ranges[part];
-            final partFile = partFiles[part];
-            if (partFile.existsSync() && await partFile.length() == range.length) {
-              received[part] = range.length;
-              return;
-            }
             Object? lastError;
             for (var attempt = 0; attempt < 3; attempt++) {
               try {
                 await _downloadOneRange(
                   url: url,
-                  partFile: partFile,
+                  file: file,
                   range: range,
                   cancelToken: cancelToken,
                   extraHeaders: extraHeaders,
@@ -302,7 +365,6 @@ class DioFileDownloader implements FileDownloader {
               } catch (error) {
                 lastError = error;
                 if (cancelToken.isCancelled) rethrow;
-                if (partFile.existsSync()) await partFile.delete();
                 received[part] = 0;
               }
             }
@@ -313,23 +375,13 @@ class DioFileDownloader implements FileDownloader {
                 );
           }(),
       ]);
-      final out = await file.open(mode: FileMode.write);
-      try {
-        for (final partFile in partFiles) {
-          if (!partFile.existsSync()) continue;
-          await for (final piece in partFile.openRead()) {
-            await out.writeFrom(piece);
-          }
-        }
-      } finally {
-        await out.close();
+    } catch (error) {
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (_) {}
       }
-    } finally {
-      for (final partFile in partFiles) {
-        if (partFile.existsSync()) {
-          await partFile.delete();
-        }
-      }
+      rethrow;
     }
     var sum = 0;
     for (final value in received) {
@@ -340,27 +392,20 @@ class DioFileDownloader implements FileDownloader {
 
   Future<void> _downloadOneRange({
     required String url,
-    required File partFile,
+    required File file,
     required ByteRange range,
     required CancelToken cancelToken,
     Map<String, String>? extraHeaders,
     required void Function(int count) onBytes,
   }) async {
-    final response = await _dio.get<ResponseBody>(
-      url,
+    final response = await _openGet(
+      url: url,
       cancelToken: cancelToken,
-      options: Options(
-        responseType: ResponseType.stream,
-        followRedirects: true,
-        maxRedirects: 5,
-        headers: {
-          if (extraHeaders != null) ...extraHeaders,
-          'Range': range.header,
-        },
-      ),
+      extraHeaders: extraHeaders,
+      range: range.header,
     );
     final status = response.statusCode ?? 0;
-    if (status != 206 && status != 200) {
+    if (status != 206) {
       throw const AppException(
         code: AppErrorCode.serverError,
         message: ErrorMessages.serverError,
@@ -378,9 +423,11 @@ class DioFileDownloader implements FileDownloader {
       );
     }
     _assertAllowedType(response.headers.value('content-type'));
-    final raf = await partFile.open(mode: FileMode.write);
+    final raf = await file.open(mode: FileMode.append);
     var count = 0;
+    final pending = BytesBuilder(copy: false);
     try {
+      await raf.setPosition(range.start);
       await for (final piece in response.data!.stream) {
         if (cancelToken.isCancelled) {
           throw const AppException(
@@ -388,16 +435,21 @@ class DioFileDownloader implements FileDownloader {
             message: ErrorMessages.downloadInterrupted,
           );
         }
-        final data = Uint8List.fromList(piece);
-        await raf.writeFrom(data);
-        count += data.length;
+        pending.add(piece);
+        count += piece.length;
         if (count > range.length) {
           throw const AppException(
             code: AppErrorCode.serverError,
             message: ErrorMessages.serverError,
           );
         }
+        if (pending.length >= 1024 * 1024) {
+          await raf.writeFrom(pending.takeBytes());
+        }
         onBytes(count);
+      }
+      if (pending.length > 0) {
+        await raf.writeFrom(pending.takeBytes());
       }
     } finally {
       await raf.close();
@@ -418,24 +470,30 @@ class DioFileDownloader implements FileDownloader {
     Map<String, String>? extraHeaders,
     void Function(DownloadProgress progress)? onProgress,
   }) async {
-    final headers = <String, String>{
-      if (extraHeaders != null) ...extraHeaders,
-    };
-    if (startByte > 0) {
-      headers['Range'] = 'bytes=$startByte-';
-    }
-
-    final response = await _dio.get<ResponseBody>(
-      url,
+    final response = await _openGet(
+      url: url,
       cancelToken: cancelToken,
-      options: Options(
-        responseType: ResponseType.stream,
-        headers: headers,
-        followRedirects: true,
-        maxRedirects: 5,
-      ),
+      extraHeaders: extraHeaders,
+      range: startByte > 0 ? 'bytes=$startByte-' : null,
     );
+    await _downloadSingleFromResponse(
+      url: url,
+      file: file,
+      cancelToken: cancelToken,
+      startByte: startByte,
+      response: response,
+      onProgress: onProgress,
+    );
+  }
 
+  Future<void> _downloadSingleFromResponse({
+    required String url,
+    required File file,
+    required CancelToken cancelToken,
+    required int startByte,
+    required Response<ResponseBody> response,
+    void Function(DownloadProgress progress)? onProgress,
+  }) async {
     final contentType = response.headers.value('content-type');
     _assertAllowedType(contentType);
 

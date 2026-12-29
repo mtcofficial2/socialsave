@@ -13,6 +13,7 @@ import 'package:social_save/features/downloader/presentation/providers/download_
 import 'package:social_save/features/downloads/data/datasources/download_history_store.dart';
 import 'package:social_save/features/settings/domain/entities/app_settings.dart';
 import 'package:social_save/shared/models/download_status.dart';
+import 'package:social_save/shared/models/download_ticket.dart';
 
 import '../helpers/fakes.dart';
 
@@ -51,6 +52,7 @@ class _RecordingDownloader implements FileDownloader {
     required CancelToken cancelToken,
     int startByte = 0,
     Map<String, String>? extraHeaders,
+    int? knownLength,
     void Function(DownloadProgress progress)? onProgress,
   }) async {
     final file = File(savePath);
@@ -82,6 +84,13 @@ Future<DownloadStatus?> _waitStatus(ProviderContainer ref, String id) async {
     }
   }
   return status;
+}
+
+class DownloadTaskSnapshot {
+  DownloadTaskSnapshot(this.fraction, this.received, this.speed);
+  final double? fraction;
+  final int received;
+  final double speed;
 }
 
 void main() {
@@ -199,6 +208,62 @@ void main() {
     expect(await _waitStatus(ref, task.id), DownloadStatus.failed);
     downloader.fail = false;
     await manager.retry(task.id);
+    expect(await _waitStatus(ref, task.id), DownloadStatus.completed);
+  });
+
+  test('server prepare copies job progress onto the task', () async {
+    when(
+      () => media.requestDownload(
+        url: any(named: 'url'),
+        formatId: any(named: 'formatId'),
+      ),
+    ).thenAnswer(
+      (_) async => const DownloadTicket(
+        downloadUrl: '',
+        jobId: 'job-1',
+        state: DownloadJobState.processing,
+      ),
+    );
+    var polls = 0;
+    when(() => media.getJobStatus('job-1')).thenAnswer((_) async {
+      polls++;
+      if (polls < 3) {
+        return const DownloadJobStatus(
+          id: 'job-1',
+          state: DownloadJobState.processing,
+          progress: 0.4,
+          downloadedBytes: 40,
+          totalBytes: 100,
+          speed: 2048,
+          phase: 'downloading',
+        );
+      }
+      return const DownloadJobStatus(
+        id: 'job-1',
+        state: DownloadJobState.ready,
+        downloadUrl: 'https://example.com/files/abc',
+        filesize: 4,
+      );
+    });
+    final ref = buildContainer();
+    addTearDown(ref.dispose);
+    final task = await ref.read(downloadManagerProvider.notifier).enqueue(
+          media: sampleMedia(),
+          format: sampleMedia().formats.first,
+        );
+    DownloadTaskSnapshot? seen;
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final current = ref.read(downloadManagerProvider).byId(task.id);
+      if (current?.phase == 'preparing' && (current?.prepareFraction ?? 0) >= 0.4) {
+        seen = DownloadTaskSnapshot(current!.prepareFraction, current.receivedBytes, current.bytesPerSecond);
+        break;
+      }
+    }
+    expect(seen, isNotNull);
+    expect(seen!.fraction, 0.4);
+    expect(seen.received, 40);
+    expect(seen.speed, 2048);
     expect(await _waitStatus(ref, task.id), DownloadStatus.completed);
   });
 

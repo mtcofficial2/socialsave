@@ -22,16 +22,9 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(
-      downloadManagerProvider.select((state) => state.current),
-    );
     final activeCount = ref.watch(
       downloadManagerProvider.select((state) => state.active.length),
     );
-    final showMini =
-        current != null &&
-        current.status != DownloadStatus.completed &&
-        current.status != DownloadStatus.cancelled;
 
     final wide = isDesktopShell(context);
     void selectTab(int index) {
@@ -49,31 +42,7 @@ class AppShell extends ConsumerWidget {
       children: [
         const PhoneRemote(),
         const MiniAudioBar(),
-        if (showMini)
-          Align(
-            alignment: Alignment.centerRight,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
-                child: _MiniProgress(
-                  title: current.title,
-                  progress: current.progress,
-                  others: activeCount > 1 ? activeCount - 1 : 0,
-                  speed: ref
-                      .watch(formattersProvider)
-                      .speed(current.bytesPerSecond),
-                  thumbnail: current.thumbnailUrl,
-                  onOpen: () => context.push('/progress/${current.id}'),
-                  onPause: current.status.canPause
-                      ? () => ref
-                            .read(downloadManagerProvider.notifier)
-                            .pause(current.id)
-                      : null,
-                ),
-              ),
-            ),
-          ),
+        const _MiniDownloadHost(),
         if (!wide)
           ValueListenableBuilder<int>(
             valueListenable: ChatHistory.unreadTotal,
@@ -135,6 +104,45 @@ class AppShell extends ConsumerWidget {
       ),
       // One shared backdrop for the nav pill and the download pill.
       bottomNavigationBar: BackdropGroup(child: chrome),
+    );
+  }
+}
+
+class _MiniDownloadHost extends ConsumerWidget {
+  const _MiniDownloadHost();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(
+      downloadManagerProvider.select((state) => state.current),
+    );
+    final activeCount = ref.watch(
+      downloadManagerProvider.select((state) => state.active.length),
+    );
+    if (current == null ||
+        current.status == DownloadStatus.completed ||
+        current.status == DownloadStatus.cancelled) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+          child: _MiniProgress(
+            title: current.title,
+            progress: current.progress,
+            others: activeCount > 1 ? activeCount - 1 : 0,
+            speed: ref.watch(formattersProvider).speed(current.bytesPerSecond),
+            thumbnail: current.thumbnailUrl,
+            onOpen: () => context.push('/progress/${current.id}'),
+            onPause: current.status.canPause
+                ? () => ref.read(downloadManagerProvider.notifier).pause(current.id)
+                : null,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -330,7 +330,8 @@ Future<void> main(List<String> args) async {
   WindowsDnsFallback.install();
   MediaKit.ensureInitialized();
   // Desktop: analyze and download run on this PC (bundled engine).
-  await LocalEngine.start();
+  // Start it while Hive, settings, and fonts load so the first frame is sooner.
+  final engineStart = LocalEngine.start();
 
   if (args.contains('--test-data')) {
     InAppPlayerScreen.noPersist = true;
@@ -385,6 +386,7 @@ Future<void> main(List<String> args) async {
     unawaited(_wakeServer());
   }
   unawaited(ChatApi().reportInstall());
+  await engineStart;
 
   runApp(
     ProviderScope(

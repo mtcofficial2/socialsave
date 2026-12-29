@@ -19,6 +19,7 @@ import 'package:social_save/core/utils/formatters.dart';
 import 'package:social_save/shared/widgets/platform_logo.dart';
 import 'package:social_save/shared/widgets/video_thumbnail.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
+import 'package:social_save/shared/widgets/on_device_download_actions.dart';
 
 class ActiveDownloadScreen extends ConsumerWidget {
   const ActiveDownloadScreen({super.key, required this.taskId});
@@ -46,8 +47,13 @@ class ActiveDownloadScreen extends ConsumerWidget {
     final formatters = ref.watch(formattersProvider);
     final manager = ref.read(downloadManagerProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
-    final queued = ref.watch(downloadManagerProvider).active.where((item) => item.id != task.id).toList();
-    final pct = (task.progress * 100).round();
+    final queued = ref.watch(
+      downloadManagerProvider.select(
+        (state) => state.active.where((item) => item.id != task.id).toList(),
+      ),
+    );
+    final known = task.progressOrNull;
+    final pct = known == null ? null : (known * 100).round();
 
     return Scaffold(
       body: SafeArea(
@@ -162,7 +168,7 @@ class ActiveDownloadScreen extends ConsumerWidget {
                         Row(
                           children: [
                             Text(
-                              '$pct%',
+                              pct == null ? '…' : '$pct%',
                               style: TextStyle(
                                 fontSize: 34,
                                 fontWeight: FontWeight.w800,
@@ -186,17 +192,23 @@ class ActiveDownloadScreen extends ConsumerWidget {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(99),
                           // Glides between updates instead of stepping.
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween<double>(end: task.progress),
-                            duration: const Duration(milliseconds: 450),
-                            curve: Curves.easeOut,
-                            builder: (context, value, _) => LinearProgressIndicator(
-                              value: value,
-                              minHeight: 10,
-                              backgroundColor: scheme.surfaceContainerHigh,
-                              color: scheme.primary,
-                            ),
-                          ),
+                          child: known == null
+                              ? LinearProgressIndicator(
+                                  minHeight: 10,
+                                  backgroundColor: scheme.surfaceContainerHigh,
+                                  color: scheme.primary,
+                                )
+                              : TweenAnimationBuilder<double>(
+                                  tween: Tween<double>(end: known),
+                                  duration: const Duration(milliseconds: 450),
+                                  curve: Curves.easeOut,
+                                  builder: (context, value, _) => LinearProgressIndicator(
+                                    value: value,
+                                    minHeight: 10,
+                                    backgroundColor: scheme.surfaceContainerHigh,
+                                    color: scheme.primary,
+                                  ),
+                                ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Align(
@@ -473,6 +485,7 @@ class _FailureCard extends StatelessWidget {
               color: scheme.onErrorContainer,
             ),
           ),
+          OnDeviceDownloadActions(message: message),
           const SizedBox(height: 10),
           if (PhoneEngine.isBotCheck(message)) ...[
             SizedBox(
