@@ -21,6 +21,9 @@ class ErrorMessages {
   static const String platformUnavailable =
       'The source platform is temporarily unavailable. Try again later.';
 
+  static const String onDeviceDownloadsOnly =
+      'Video downloads now run on your device. Please update Social Save or enable on-device downloads in Settings.';
+
   static const String platformDisabled =
       'This platform is turned off in the current configuration.';
 

@@ -249,7 +249,7 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := os.Stat(target)
 	if err == nil && !info.IsDir() {
-		http.ServeFile(w, r, target)
+		serveWebFile(w, r, target, filepath.ToSlash(rel))
 		return
 	}
 	index := filepath.Join(root, "index.html")
@@ -257,7 +257,7 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errs.UnsupportedPlatform())
 		return
 	}
-	http.ServeFile(w, r, index)
+	serveWebFile(w, r, index, "index.html")
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -284,7 +284,20 @@ func (s *Server) platforms(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, models.PlatformsResponse{Success: true, Platforms: items})
 }
 
+// refuseHostedDownload stops the Render API from running yt-dlp or serving
+// video files. The Windows bundled engine sets LOCAL_ENGINE=1 and skips this.
+func (s *Server) refuseHostedDownload(w http.ResponseWriter) bool {
+	if s.Config.LocalEngine {
+		return false
+	}
+	writeError(w, errs.HostedDownloadsDisabled())
+	return true
+}
+
 func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
+	if s.refuseHostedDownload(w) {
+		return
+	}
 	var body models.AnalyzeRequest
 	if err := readJSON(w, r, &body); err != nil {
 		writeError(w, err)
@@ -328,6 +341,9 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	if s.refuseHostedDownload(w) {
+		return
+	}
 	var body models.DownloadRequest
 	if err := readJSON(w, r, &body); err != nil {
 		writeError(w, err)
@@ -458,6 +474,9 @@ func (s *Server) writePrepare(w http.ResponseWriter, job jobs.Job, handle provid
 }
 
 func (s *Server) jobStatus(w http.ResponseWriter, r *http.Request) {
+	if s.refuseHostedDownload(w) {
+		return
+	}
 	job, ok := s.Jobs.Get(chi.URLParam(r, "job_id"))
 	if !ok {
 		writeError(w, errs.Unauthorized())
@@ -510,6 +529,9 @@ func externalDownload(rawURL, requestHost string) bool {
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
+	if s.refuseHostedDownload(w) {
+		return
+	}
 	claims, err := s.Tokens.Parse(chi.URLParam(r, "token"))
 	if err != nil {
 		writeError(w, err)

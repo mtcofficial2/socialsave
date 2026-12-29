@@ -460,6 +460,7 @@ func testApp(t *testing.T) *Server {
 		AnalyzeRateLimit:  30,
 		DownloadRateLimit: 10,
 		Port:              "8080",
+		LocalEngine:       true,
 	}
 	validator := security.NewValidator()
 	validator.Lookup = func(context.Context, string) ([]net.IP, error) {

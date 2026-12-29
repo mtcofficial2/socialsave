@@ -10,6 +10,7 @@ import 'package:social_save/core/utils/platform_detector.dart';
 import 'package:social_save/shared/models/download_ticket.dart';
 import 'package:social_save/shared/models/media_format.dart';
 import 'package:social_save/shared/models/media_info.dart';
+import 'package:social_save/shared/models/playlist_entry.dart';
 import 'package:social_save/core/diagnostics/quiet_log.dart';
 
 /// A missing switch is on when this phone can run downloads itself.
@@ -230,6 +231,72 @@ class PhoneEngine {
     final decoded = jsonDecode(raw.substring(start));
     if (decoded is! Map) throw _error('No video details were found for this link.');
     return parseInfo(Map<String, dynamic>.from(decoded), url);
+  }
+
+  static Future<PlaylistPage> playlistPage(String url) async {
+    String raw;
+    try {
+      raw = await _channel.invokeMethod<String>('playlist', {'url': url}) ?? '';
+    } catch (e) {
+      throw _error(e);
+    }
+    return parsePlaylist(raw, url);
+  }
+
+  @visibleForTesting
+  static PlaylistPage parsePlaylist(String raw, String pageURL) {
+    final start = raw.indexOf('{');
+    if (start < 0) throw _error('No playlist details were found for this link.');
+    final decoded = jsonDecode(raw.substring(start));
+    if (decoded is! Map) throw _error('No playlist details were found for this link.');
+    final info = Map<String, dynamic>.from(decoded);
+    final entries = info['entries'];
+    final items = <PlaylistEntry>[];
+    if (entries is List) {
+      for (final entry in entries) {
+        if (items.length >= 40) break;
+        if (entry is! Map) continue;
+        final row = Map<String, dynamic>.from(entry);
+        final page = _httpUrl(row['webpage_url']) ?? _httpUrl(row['url']);
+        if (page == null) continue;
+        final title = (row['title'] as String?)?.trim();
+        items.add(PlaylistEntry(
+          title: title == null || title.isEmpty ? 'Video' : title,
+          url: page,
+          durationSeconds: MediaFormat.parseInt(row['duration']),
+          thumbnailUrl: _httpUrl(row['thumbnail']),
+        ));
+      }
+    }
+    if (items.isEmpty) {
+      final page = _httpUrl(info['webpage_url']) ?? _httpUrl(pageURL);
+      if (page == null) throw _error('No playlist details were found for this link.');
+      final title = (info['title'] as String?)?.trim();
+      items.add(PlaylistEntry(
+        title: title == null || title.isEmpty ? 'Video' : title,
+        url: page,
+        durationSeconds: MediaFormat.parseInt(info['duration']),
+        thumbnailUrl: _httpUrl(info['thumbnail']),
+      ));
+    }
+    String? label(Object? value) {
+      if (value is! String) return null;
+      final text = value.trim();
+      return text.isEmpty ? null : text;
+    }
+
+    return PlaylistPage(
+      items: items,
+      name: label(info['channel']) ?? label(info['uploader']) ?? label(info['title']),
+      avatarUrl: _httpUrl(info['channel_thumbnail']) ?? _httpUrl(info['uploader_avatar']),
+    );
+  }
+
+  static String? _httpUrl(Object? value) {
+    if (value is! String) return null;
+    final text = value.trim();
+    if (text.startsWith('http://') || text.startsWith('https://')) return text;
+    return null;
   }
 
   static Future<DownloadTicket> start({required String url, required String formatId}) async {

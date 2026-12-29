@@ -286,16 +286,19 @@ func (c *chatRoom) touchSession(ctx context.Context, userID, hash, name, platfor
 	user := &c.data.Users[index]
 	now := time.Now().UnixMilli()
 	found := false
+	changed := false
 	for i := range user.Devices {
 		if subtle.ConstantTimeCompare([]byte(user.Devices[i].Hash), []byte(hash)) != 1 {
 			continue
 		}
 		user.Devices[i].Seen = now
-		if name != "" {
+		if name != "" && user.Devices[i].Name != name {
 			user.Devices[i].Name = name
+			changed = true
 		}
-		if platform != "" {
+		if platform != "" && user.Devices[i].Platform != platform {
 			user.Devices[i].Platform = platform
+			changed = true
 		}
 		found = true
 		break
@@ -304,9 +307,14 @@ func (c *chatRoom) touchSession(ctx context.Context, userID, hash, name, platfor
 		user.Devices = append(user.Devices, chatDevice{
 			Hash: hash, Name: name, Platform: platform, Created: now, Seen: now,
 		})
+		changed = true
 	}
 	c.mu.Unlock()
-	c.persist(ctx)
+	if changed {
+		c.persist(ctx)
+	} else {
+		c.persistEphemeral(ctx)
+	}
 	return nil
 }
 

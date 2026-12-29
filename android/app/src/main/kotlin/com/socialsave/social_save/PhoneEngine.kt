@@ -68,6 +68,10 @@ object PhoneEngine {
                     val url = call.argument<String>("url") ?: ""
                     background(result) { info(url) }
                 }
+                "playlist" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    background(result) { playlist(url) }
+                }
                 "start" -> {
                     val id = call.argument<String>("id") ?: ""
                     val url = call.argument<String>("url") ?: ""
@@ -207,6 +211,20 @@ object PhoneEngine {
             remember(url, out)
             out
         }
+    }
+
+    private fun playlist(url: String): String {
+        prepare()
+        val request = YoutubeDLRequest(url)
+            .addOption("--flat-playlist")
+            .addOption("--dump-single-json")
+            .addOption("--skip-download")
+            .addOption("--ignore-config")
+            .addOption("--no-warnings")
+            .addOption("--playlist-end", "40")
+            .addOption("--socket-timeout", "20")
+        youtubeOptions(request, null)
+        return YoutubeDL.execute(request).out
     }
 
     private fun infoFile(key: String): File {

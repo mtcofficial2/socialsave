@@ -46,7 +46,7 @@ const (
 	// Last seen lives in memory; it is only written down now and then so a
 	// restart keeps a close time. Writing it every few seconds re-sent the
 	// whole chat store and used most of the server's bandwidth.
-	chatSeenPersist = 10 * time.Minute
+	chatSeenPersist = 30 * time.Minute
 	chatEditFor     = 24 * time.Hour
 	chatPinMax      = 3
 	chatSessionKeep = 2
@@ -305,6 +305,7 @@ type chatRoom struct {
 	// time become one upload, and an unchanged copy is never sent again.
 	blobMu    sync.Mutex
 	blobTimer *time.Timer
+	blobDue   time.Time
 	blobSum   [32]byte
 	// blobDirty is set when the last upload failed, so a retry (and the
 	// save on shutdown) still sends it. blobRetry grows the wait between
@@ -665,7 +666,9 @@ func (c *chatRoom) lookup(ctx context.Context, username string) (string, bool) {
 func (c *chatRoom) inbox(ctx context.Context, userID string) []chatInboxItem {
 	c.ensure(ctx)
 	c.mu.Lock()
-	dirty := c.touchLocked(userID)
+	seenDirty := c.touchLocked(userID)
+	receiptDirty := false
+	durableDirty := false
 	me, _ := c.userLocked(userID)
 	out := make([]chatInboxItem, 0)
 	now := time.Now()
@@ -675,10 +678,10 @@ func (c *chatRoom) inbox(ctx context.Context, userID string) []chatInboxItem {
 			continue
 		}
 		if noteDelivered(thread, userID) {
-			dirty = true
+			receiptDirty = true
 		}
 		if c.sweepThreadLocked(thread) {
-			dirty = true
+			durableDirty = true
 		}
 		var item chatInboxItem
 		if len(thread.Members) > 0 {
@@ -744,10 +747,20 @@ func (c *chatRoom) inbox(ctx context.Context, userID string) []chatInboxItem {
 		}
 	}
 	c.mu.Unlock()
-	if dirty {
-		c.persist(ctx)
-	}
+	c.persistInboxDirty(ctx, durableDirty, seenDirty || receiptDirty)
 	return out
+}
+
+// persistInboxDirty saves durable thread changes promptly. Presence and
+// delivery receipts stay in memory and reach object storage later.
+func (c *chatRoom) persistInboxDirty(ctx context.Context, durable, ephemeral bool) {
+	if durable {
+		c.persist(ctx)
+		return
+	}
+	if ephemeral {
+		c.persistEphemeral(ctx)
+	}
 }
 
 func (c *chatRoom) open(ctx context.Context, userID, username string, seen *string) (chatThread, string, string, error) {
@@ -819,13 +832,9 @@ func (c *chatRoom) since(ctx context.Context, userID, threadID string, after, si
 			return chatThreadSync{}, chatRejected("That chat was not found.")
 		}
 	}
-	dirty := c.touchLocked(userID)
-	if member && noteDelivered(thread, userID) {
-		dirty = true
-	}
-	if c.sweepThreadLocked(thread) {
-		dirty = true
-	}
+	seenDirty := c.touchLocked(userID)
+	receiptDirty := member && noteDelivered(thread, userID)
+	durableDirty := c.sweepThreadLocked(thread)
 	out := make([]chatMessage, 0)
 	updates := make([]chatMessage, 0)
 	for _, item := range thread.Messages {
@@ -905,9 +914,7 @@ func (c *chatRoom) since(ctx context.Context, userID, threadID string, after, si
 	}
 	pinned := append([]int64(nil), thread.Pinned...)
 	c.mu.Unlock()
-	if dirty {
-		c.persist(ctx)
-	}
+	c.persistInboxDirty(ctx, durableDirty, seenDirty || receiptDirty)
 	return chatThreadSync{Messages: out, Updates: updates, Removed: removed, Pinned: pinned, Peer: peer}, nil
 }
 
@@ -984,7 +991,7 @@ func (c *chatRoom) markRead(ctx context.Context, userID, threadID string, id int
 	if cur.Read >= id && cur.Delivered >= id {
 		c.mu.Unlock()
 		if cleared {
-			c.persist(ctx)
+			c.persistEphemeral(ctx)
 		}
 		return nil
 	}
@@ -1005,7 +1012,7 @@ func (c *chatRoom) markRead(ctx context.Context, userID, threadID string, id int
 	readAt := cur.Read
 	share := c.receiptsSharedLocked(thread)
 	c.mu.Unlock()
-	c.persist(ctx)
+	c.persistEphemeral(ctx)
 	if share {
 		for _, other := range others {
 			c.announceRead(other, threadID, readAt)
@@ -1399,7 +1406,7 @@ func (c *chatRoom) presence(ctx context.Context, username string) (int64, bool, 
 }
 
 // touchLocked records that this account is in the chat. It writes that time
-// to storage at most once a minute, so a poll does not save the bucket.
+// to storage at most once every chatSeenPersist, so a poll does not save the bucket.
 func (c *chatRoom) touchLocked(userID string) bool {
 	now := time.Now().UnixMilli()
 	if c.seenSaved == nil {
@@ -1897,6 +1904,10 @@ func chatLatest(data chatData) int64 {
 // often, and again on shutdown.
 var chatBlobDelay = 60 * time.Second
 
+// chatEphemeralDelay holds presence, receipts, and similar last-seen stamps
+// in memory. They still reach object storage on this timer and on shutdown.
+var chatEphemeralDelay = 30 * time.Minute
+
 // A failed upload is tried again after 1, 2, 4, 8 and then every 15 minutes.
 var (
 	chatBlobRetryBase = 60 * time.Second
@@ -1904,6 +1915,20 @@ var (
 )
 
 func (c *chatRoom) persist(ctx context.Context) {
+	c.saveAndSchedule(ctx, chatBlobDelay)
+}
+
+// persistEphemeral writes presence and receipt changes to the local file now,
+// and uploads the store to object storage only on the long timer.
+func (c *chatRoom) persistEphemeral(ctx context.Context) {
+	delay := chatEphemeralDelay
+	if delay <= 0 {
+		delay = chatBlobDelay
+	}
+	c.saveAndSchedule(ctx, delay)
+}
+
+func (c *chatRoom) saveAndSchedule(ctx context.Context, delay time.Duration) {
 	c.saveMu.Lock()
 	c.mu.Lock()
 	body, err := json.Marshal(c.data)
@@ -1919,20 +1944,33 @@ func (c *chatRoom) persist(ctx context.Context) {
 	if blob == nil {
 		return
 	}
-	if chatBlobDelay <= 0 {
+	if delay <= 0 {
 		c.uploadStore(ctx)
 		return
 	}
 	c.blobMu.Lock()
-	if c.blobTimer == nil {
-		c.blobTimer = time.AfterFunc(chatBlobDelay, func() {
-			c.blobMu.Lock()
-			c.blobTimer = nil
-			c.blobMu.Unlock()
-			c.uploadStore(context.Background())
-		})
-	}
+	c.armUploadLocked(delay)
 	c.blobMu.Unlock()
+}
+
+// armUploadLocked plans one upload. A sooner deadline replaces a later one so
+// a new message is not stuck behind a presence timer.
+func (c *chatRoom) armUploadLocked(delay time.Duration) {
+	due := time.Now().Add(delay)
+	if c.blobTimer != nil {
+		if !c.blobDue.IsZero() && !due.Before(c.blobDue) {
+			return
+		}
+		c.blobTimer.Stop()
+	}
+	c.blobDue = due
+	c.blobTimer = time.AfterFunc(delay, func() {
+		c.blobMu.Lock()
+		c.blobTimer = nil
+		c.blobDue = time.Time{}
+		c.blobMu.Unlock()
+		c.uploadStore(context.Background())
+	})
 }
 
 // flushStore uploads any batched change now. The server calls it when it
@@ -1942,6 +1980,7 @@ func (c *chatRoom) flushStore(ctx context.Context) {
 	pending := c.blobTimer != nil && c.blobTimer.Stop()
 	pending = pending || c.blobDirty
 	c.blobTimer = nil
+	c.blobDue = time.Time{}
 	c.blobMu.Unlock()
 	if pending {
 		c.uploadStore(ctx)
@@ -2021,12 +2060,7 @@ func (c *chatRoom) retryUploadLater() time.Duration {
 	}
 	c.blobRetry++
 	if c.blobTimer == nil {
-		c.blobTimer = time.AfterFunc(delay, func() {
-			c.blobMu.Lock()
-			c.blobTimer = nil
-			c.blobMu.Unlock()
-			c.uploadStore(context.Background())
-		})
+		c.armUploadLocked(delay)
 	}
 	return delay
 }

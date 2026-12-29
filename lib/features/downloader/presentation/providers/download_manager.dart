@@ -18,7 +18,6 @@ import 'package:social_save/core/platform/plat.dart';
 import 'package:social_save/core/platform/phone_body.dart';
 import 'package:social_save/core/platform/phone_power.dart';
 import 'package:social_save/core/di/providers.dart';
-import 'package:social_save/features/downloader/data/repositories/routing_media_repository.dart';
 import 'package:social_save/core/storage/download_path_service.dart';
 import 'package:social_save/core/storage/media_store_service.dart';
 import 'package:social_save/core/errors/error_mapper.dart';
@@ -785,77 +784,15 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     await start(id);
   }
 
-  /// Waits for the ticket. A TikTok-ready save that used the phone engine
-  /// while the Settings switch is off, and that engine then fails, is asked
-  /// of the server once. The switch-on path still fails so "Try with server"
-  /// stays an explicit choice. YouTube's bot check is not sent to the server.
+  /// Waits for the on-device ticket. Phone and Windows engines do not fall
+  /// back to the hosted Render API.
   Future<({DownloadTicket ticket, bool fellBack})> _waitLettingPhoneFallBack(DownloadTask task) async {
     final first = DownloadTicket(
       downloadUrl: '',
       jobId: task.jobId,
       state: DownloadJobState.processing,
     );
-    try {
-      return (ticket: await _waitIfNeeded(first, taskId: task.id), fellBack: false);
-    } catch (error) {
-      if (!await _shouldLeavePhone(error, task)) rethrow;
-      final job = task.jobId ?? '';
-      if (job.startsWith(PhoneEngine.jobPrefix)) {
-        unawaited(PhoneEngine.cancel(job));
-        unawaited(PhoneEngine.cleanup(job));
-      }
-      PhoneEngine.noteFastGaveUp(task.sourceUrl);
-      final current = state.byId(task.id);
-      if (current != null && current.status == DownloadStatus.running) {
-        final reset = current.copyWith(
-          jobId: '',
-          downloadUrl: '',
-          phase: 'preparing',
-          prepareFraction: 0.02,
-          receivedBytes: 0,
-          bytesPerSecond: 0,
-          clearError: true,
-        );
-        state = state.copyWithTask(reset);
-        unawaited(_signal(reset));
-      }
-      final hosted = await ref.read(hostedMediaRepositoryProvider).requestDownload(
-            url: task.sourceUrl,
-            formatId: hostedFormatId(_fid(task)),
-          );
-      final still = state.byId(task.id);
-      if ((_tokens[task.id]?.isCancelled ?? false) ||
-          still == null ||
-          still.status != DownloadStatus.running) {
-        throw const AppException(code: AppErrorCode.unknown, message: 'Download cancelled.');
-      }
-      if (hosted.isReady && hosted.downloadUrl.isNotEmpty) {
-        return (ticket: hosted, fellBack: true);
-      }
-      if ((hosted.jobId ?? '').isEmpty) {
-        throw const AppException(
-          code: AppErrorCode.serverError,
-          message: ErrorMessages.serverError,
-        );
-      }
-      return (ticket: await _waitIfNeeded(hosted, taskId: task.id), fellBack: true);
-    }
-  }
-
-  Future<bool> _shouldLeavePhone(Object error, DownloadTask task) async {
-    if (kIsWeb) return false;
-    final job = task.jobId ?? '';
-    if (!job.startsWith(PhoneEngine.jobPrefix)) return false;
-    if (!_tiktokTasks.contains(task.id)) return false;
-    if (await PhoneEngine.isEnabled()) return false;
-    if (_tokens[task.id]?.isCancelled ?? false) return false;
-    final live = state.byId(task.id);
-    if (live == null || live.status != DownloadStatus.running) return false;
-    final message = error is AppException ? error.message : '$error';
-    final lower = message.toLowerCase();
-    if (lower.contains('cancelled') || lower.contains('canceled')) return false;
-    if (PhoneEngine.isBotCheck(message)) return false;
-    return true;
+    return (ticket: await _waitIfNeeded(first, taskId: task.id), fellBack: false);
   }
 
   Future<DownloadTicket> _waitIfNeeded(DownloadTicket ticket, {String? taskId}) async {

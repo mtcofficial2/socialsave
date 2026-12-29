@@ -11,6 +11,7 @@ import 'package:social_save/core/utils/url_validator.dart';
 import 'package:social_save/features/downloader/data/datasources/file_downloader.dart';
 import 'package:social_save/features/downloader/data/datasources/media_api_client.dart';
 import 'package:social_save/features/downloader/data/repositories/media_repository_impl.dart';
+import 'package:social_save/features/downloader/data/repositories/on_device_media_repository.dart';
 import 'package:social_save/features/downloader/data/repositories/routing_media_repository.dart';
 import 'package:social_save/core/config/build_flags.dart';
 import 'package:social_save/core/platform/plat.dart';
@@ -37,8 +38,9 @@ final mediaApiClientProvider = Provider<MediaApiClient>(
   (ref) => MediaApiClient(ref.watch(dioClientProvider)),
 );
 
-/// The hosted API (Render on Android/web; the bundled engine on Windows).
-/// "Try with server" uses this directly.
+/// Chat, pairing, and summaries still use this API. On Windows it is the
+/// bundled engine. Video analyze and download no longer go through it
+/// except on that local engine.
 final hostedMediaRepositoryProvider = Provider<MediaRepository>(
   (ref) => MediaRepositoryImpl(
     apiClient: ref.watch(mediaApiClientProvider),
@@ -49,9 +51,12 @@ final hostedMediaRepositoryProvider = Provider<MediaRepository>(
 
 final mediaRepositoryProvider = Provider<MediaRepository>((ref) {
   final hosted = ref.watch(hostedMediaRepositoryProvider);
-  // Android only: "Download on this phone (no server)" in Settings.
-  if (kLocalEngine || !Plat.isAndroid) return hosted;
-  return RoutingMediaRepository(hosted: hosted, urlValidator: ref.watch(urlValidatorProvider));
+  // Windows talks to the bundled engine. Android always uses PhoneEngine.
+  if (kLocalEngine || Plat.isWindows) return hosted;
+  if (Plat.isAndroid) {
+    return RoutingMediaRepository(hosted: hosted, urlValidator: ref.watch(urlValidatorProvider));
+  }
+  return OnDeviceMediaRepository(hosted: hosted);
 });
 
 final fileDownloaderProvider = Provider<FileDownloader>(
