@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_save/core/engine/phone_engine.dart';
 import 'package:social_save/features/downloader/data/repositories/on_device_media_repository.dart';
@@ -53,5 +55,41 @@ void main() {
     expect(media.formats.map((f) => f.id), isNot(contains('2160p')));
     final picked = media.formats.firstWhere((f) => f.id == '1080p');
     expect(picked.displayQuality, '1080p');
+  });
+
+  test('Android-escaped lookup JSON still becomes a TikTok preview', () {
+    // Android JSONObject.toString() writes '/' as '\/'. Dart must still read
+    // the canonical webpage URL the save uses.
+    final raw = jsonEncode({
+      'id': '7724626524195818804',
+      'extractor': 'TikTok',
+      'title': 'Country home ya Kojja kimbowa',
+      'webpage_url':
+          'https://www.tiktok.com/@kojja.kabaayamedia/video/7724626524195818804',
+      'formats': [
+        {
+          'format_id': 'play',
+          'vcodec': 'h264',
+          'acodec': 'aac',
+          'height': 1024,
+          'width': 576,
+          'filesize': 4718592,
+        },
+      ],
+    });
+    final androidEscaped = raw.replaceAll('/', r'\/');
+    expect(androidEscaped, contains(r'\/video\/'));
+    final decoded = jsonDecode(androidEscaped);
+    expect(decoded, isA<Map>());
+    final media = PhoneEngine.parseInfo(
+      Map<String, dynamic>.from(decoded as Map),
+      'https://vm.tiktok.com/ZMabcdef/',
+    );
+    expect(media.title, 'Country home ya Kojja kimbowa');
+    expect(
+      media.sourceUrl,
+      'https://www.tiktok.com/@kojja.kabaayamedia/video/7724626524195818804',
+    );
+    expect(media.formats.map((f) => f.id), contains('original'));
   });
 }
