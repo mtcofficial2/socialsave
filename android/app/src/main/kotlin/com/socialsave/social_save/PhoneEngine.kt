@@ -158,8 +158,6 @@ object PhoneEngine {
         warmed = true
     }
 
-    private val tiktokId = Regex("""/(?:video|photo|v)/(\d{8,})""")
-
     /** One key per video: shorts, youtu.be, watch and embed links (with or without si=) match. */
     private fun cacheKey(url: String): String = LookupSupport.cacheKey(url)
 
@@ -194,35 +192,39 @@ object PhoneEngine {
 
     private fun cachedInfo(url: String, requireFreshStreams: Boolean = false): File? {
         syncCookieCache()
-        val key = cacheKey(url)
-        val hit = infoCache[key]
-        val file = when {
-            hit != null -> {
-                if (SystemClock.elapsedRealtime() - hit.first > INFO_TTL_MS || !hit.second.isFile) {
-                    infoCache.remove(key)
-                    null
-                } else hit.second
-            }
-            else -> {
-                // The file outlives the in-memory map, so a save still skips a second
-                // TikTok page fetch after the process has been backgrounded.
-                val disk = infoFile(key)
-                if (!disk.isFile || System.currentTimeMillis() - disk.lastModified() > INFO_TTL_MS) null
-                else {
-                    infoCache[key] = SystemClock.elapsedRealtime() to disk
-                    disk
+        var file: File? = null
+        for (key in LookupSupport.cacheKeys(url)) {
+            val hit = infoCache[key]
+            file = when {
+                hit != null -> {
+                    if (SystemClock.elapsedRealtime() - hit.first > INFO_TTL_MS || !hit.second.isFile) {
+                        infoCache.remove(key)
+                        null
+                    } else hit.second
+                }
+                else -> {
+                    // The file outlives the in-memory map, so a save still skips a second
+                    // TikTok page fetch after the process has been backgrounded.
+                    val disk = infoFile(key)
+                    if (!disk.isFile || System.currentTimeMillis() - disk.lastModified() > INFO_TTL_MS) null
+                    else {
+                        infoCache[key] = SystemClock.elapsedRealtime() to disk
+                        disk
+                    }
                 }
             }
-        } ?: return null
+            if (file != null) break
+        }
+        val found = file ?: return null
         if (requireFreshStreams) {
-            val json = try { file.readText() } catch (_: Throwable) { return null }
+            val json = try { found.readText() } catch (_: Throwable) { return null }
             if (!LookupSupport.streamsFresh(json, System.currentTimeMillis() / 1000)) {
                 Log.i(TAG, "lookup cache miss: stream urls expired")
                 forget(url)
                 return null
             }
         }
-        return file
+        return found
     }
 
     private fun cacheMissReason(url: String): String {
@@ -239,8 +241,13 @@ object PhoneEngine {
 
     private fun forget(url: String) {
         val key = cacheKey(url)
-        infoCache.remove(key)
-        infoFile(key).delete()
+        val file = infoCache[key]?.second ?: infoFile(key).takeIf { it.isFile }
+        val json = try { file?.readText() } catch (_: Throwable) { null }
+        for (alias in LookupSupport.cacheKeys(url, json ?: "")) {
+            infoCache.remove(alias)
+            infoFile(alias).delete()
+            captionFile(alias).delete()
+        }
     }
 
     private fun cachedJson(url: String): String? {
@@ -284,6 +291,20 @@ object PhoneEngine {
         }
     }
 
+    /** One retry when TikTok answers the first page fetch with 403. */
+    private fun executeExtract(url: String, request: YoutubeDLRequest): String {
+        return try {
+            executeExtractOnce(url, request)
+        } catch (e: YoutubeDL.CanceledException) {
+            throw e
+        } catch (e: Throwable) {
+            if (!LookupSupport.isTikTok(url) || !LookupSupport.looksLikeHttp403(e.message)) throw e
+            Log.w(TAG, "TikTok 403 on lookup, retrying once")
+            try { Thread.sleep(1_200) } catch (_: InterruptedException) {}
+            executeExtractOnce(url, request)
+        }
+    }
+
     private fun playlist(url: String): String {
         prepare()
         val request = YoutubeDLRequest(url)
@@ -304,7 +325,7 @@ object PhoneEngine {
      * or black-holed host fails in about [LookupSupport.PROBE_TIMEOUT_MS]
      * instead of the 25 s socket timeout. HTTP redirects stay inside yt-dlp.
      */
-    private fun executeExtract(url: String, request: YoutubeDLRequest): String {
+    private fun executeExtractOnce(url: String, request: YoutubeDLRequest): String {
         val processId = "info-${System.nanoTime()}"
         val probeFailed = AtomicBoolean(false)
         val probe = Thread({
@@ -351,9 +372,11 @@ object PhoneEngine {
             obj.remove("automatic_captions")
             obj.remove("subtitles")
             obj.remove("requested_formats")
-            obj.toString()
+            // Android JSONObject.toString() writes '/' as '\/'. Keep the saved
+            // lookup readable by the same text searches the raw extract used.
+            LookupSupport.unescapeJsonSolidus(obj.toString())
         } catch (_: Throwable) {
-            out.substring(start)
+            LookupSupport.unescapeJsonSolidus(out.substring(start))
         }
     }
 
@@ -363,7 +386,7 @@ object PhoneEngine {
     }
 
     /** Keep one English caption URL from the full extract, before the catalogs are dropped. */
-    private fun rememberCaptions(url: String, raw: String) {
+    private fun rememberCaptions(url: String, raw: String, keys: Collection<String>) {
         try {
             val start = raw.indexOf('{')
             if (start < 0) return
@@ -371,7 +394,8 @@ object PhoneEngine {
             val picked = pickCaption(obj.optJSONObject("subtitles"))
                 ?: pickCaption(obj.optJSONObject("automatic_captions"))
                 ?: return
-            captionFile(cacheKey(url)).writeText(picked.toString())
+            val text = LookupSupport.unescapeJsonSolidus(picked.toString())
+            for (key in keys) captionFile(key).writeText(text)
         } catch (_: Throwable) {}
     }
 
@@ -398,17 +422,18 @@ object PhoneEngine {
         try {
             val start = out.indexOf('{')
             if (start < 0) return
-            val json = out.substring(start)
-            rememberCaptions(url, raw)
+            val json = LookupSupport.unescapeJsonSolidus(out.substring(start))
             // The save is asked with the canonical /video/ link, even when the
-            // paste was a short vm.tiktok.com link. Index both.
-            val id = tiktokId.find(json)?.groupValues?.get(1) ?: tiktokId.find(url)?.groupValues?.get(1)
-            val primary = if (id != null) "tt:$id" else cacheKey(url)
-            val file = infoFile(primary)
-            file.writeText(json)
+            // paste was a short vm.tiktok.com link. Index every alias, including
+            // the webpage URL inside Android-escaped JSON.
+            val keys = LookupSupport.cacheKeys(url, json)
+            rememberCaptions(url, raw, keys)
             val now = SystemClock.elapsedRealtime()
-            infoCache[primary] = now to file
-            infoCache[cacheKey(url)] = now to file
+            for (key in keys) {
+                val file = infoFile(key)
+                file.writeText(json)
+                infoCache[key] = now to file
+            }
         } catch (_: Throwable) {}
     }
 
@@ -457,8 +482,7 @@ object PhoneEngine {
 
     /** Download the caption URL saved with the lookup. False means fall back to yt-dlp. */
     private fun writeCaptionFromCache(url: String, video: File): Boolean {
-        val sidecar = captionFile(cacheKey(url))
-        if (!sidecar.isFile) return false
+        val sidecar = captionSidecar(url) ?: return false
         return try {
             val saved = JSONObject(sidecar.readText())
             val captionUrl = saved.optString("url")
@@ -483,6 +507,16 @@ object PhoneEngine {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun captionSidecar(url: String): File? {
+        captionFile(cacheKey(url)).takeIf { it.isFile }?.let { return it }
+        val info = cachedInfo(url) ?: return null
+        val json = try { info.readText() } catch (_: Throwable) { return null }
+        for (key in LookupSupport.cacheKeys(url, json)) {
+            captionFile(key).takeIf { it.isFile }?.let { return it }
+        }
+        return null
     }
 
     private fun findCaption(dir: File): File? {
@@ -609,55 +643,8 @@ object PhoneEngine {
         throw last ?: IllegalStateException("YouTube refused every client")
     }
 
-    private const val H264 = "[vcodec~='^(avc|h264)']"
-    private const val AAC = "[acodec~='^(mp4a|aac)']"
-    // TikTok's "download" format is the watermarked share copy.
-    private const val NOWM = "[format_id!=download]"
-
-    /**
-     * "auto" is the default and the TikTok-ready pick: up to 1080p, H.264 + AAC,
-     * up to 30 fps first, so the prep step only has to repack. YouTube's only
-     * progressive H.264 is 360p, so YouTube goes DASH-first; TikTok and the
-     * rest offer progressive H.264 with sound, so those go progressive-first
-     * (no merge). "original" and explicit heights keep higher quality.
-     */
-    private fun selector(formatId: String, url: String): String {
-        if (formatId == "audio") return "ba[ext=m4a]/ba/b"
-        if (formatId == "audio-mp3") return "ba/b"
-        if (formatId == "original") return "bv*+ba/b"
-        val height = formatId.removeSuffix("p").toIntOrNull()
-        if (formatId == "auto" || (height == null && formatId != "tiktok")) {
-            // Best quality, no cap. The -S sort still takes H.264 at equal height.
-            return "bv*+ba/b"
-        }
-        if (height == null || formatId == "tiktok") {
-            // Long side <= 1920 means up to 1080p in portrait and landscape.
-            val c = "[height<=?1920][width<=?1920]"
-            return if (isYouTube(url)) {
-                "bv*$c$H264[fps<=?30]+ba$AAC/bv*$c$H264+ba$AAC/bv*$c$H264+ba/bv*$c+ba/b$c/b"
-            } else {
-                "b$c$H264$NOWM[acodec!=none][fps<=?30]/b$c$H264$NOWM[acodec!=none]/bv*$c$H264$NOWM+ba/b$c$NOWM[acodec!=none]/bv*$c+ba/b"
-            }
-        }
-        // Portrait Shorts are 1080x1920: the "p" number is the short side.
-        val fit = "[height<=$height]/[width<=$height]"
-        val dash = "bv*$fit+ba/b$fit[acodec!=none][vcodec!=none]/b$fit/b"
-        // H.264 + AAC at the asked height. VP9, AV1, or Opus in an MP4 is
-        // still 1080p or 720p, and TikTok says it could not decode it.
-        // YouTube has no H.264 above 1080p. 70% of the height still counts
-        // (a letterboxed 1920x804 frame is a 1080p film).
-        val lo = height * 7 / 10
-        return if (height <= 1080) {
-            "bv*[height<=$height][height>=$lo]$H264+ba$AAC/" +
-                "bv*[width<=$height][width>=$lo][height>$height]$H264+ba$AAC/" +
-                "bv*[height<=$height][height>=$lo]$H264+ba[ext=m4a]/" +
-                "bv*[width<=$height][width>=$lo][height>$height]$H264+ba[ext=m4a]/" +
-                "b[height<=$height][height>=$lo]$H264[acodec!=none]/" +
-                "b[width<=$height][width>=$lo][height>$height]$H264[acodec!=none]/" +
-                "bv*[height<=$height]$H264+ba$AAC/" +
-                "bv*[width<=$height][height>$height]$H264+ba$AAC/$dash"
-        } else dash
-    }
+    private fun selector(formatId: String, url: String): String =
+        LookupSupport.selector(formatId, url)
 
     private fun start(id: String, url: String, formatId: String) {
         if (id.isEmpty() || url.isEmpty()) throw IllegalArgumentException("Missing link")
@@ -681,12 +668,24 @@ object PhoneEngine {
                     catch (e: Throwable) {
                         if (job.state == "cancelled") throw e
                         Log.w(TAG, "load-info-json failed, extracting again: ${(e.message ?: e.javaClass.simpleName).lines().lastOrNull { it.isNotBlank() }?.take(200)}")
-                        infoCache.remove(cacheKey(url))
+                        forget(url)
                     }
                 } else {
                     Log.i(TAG, "download cache miss: ${cacheMissReason(url)}")
                 }
-                if (!done) withClients(url) { clients -> fetch(job, dir, url, formatId, clients, null) }
+                if (!done) {
+                    try {
+                        withClients(url) { clients -> fetch(job, dir, url, formatId, clients, null) }
+                    } catch (e: YoutubeDL.CanceledException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (job.state == "cancelled") throw e
+                        if (!LookupSupport.isTikTok(url) || !LookupSupport.looksLikeHttp403(e.message)) throw e
+                        Log.w(TAG, "TikTok 403 on download, retrying once")
+                        try { Thread.sleep(1_200) } catch (_: InterruptedException) {}
+                        withClients(url) { clients -> fetch(job, dir, url, formatId, clients, null) }
+                    }
+                }
                 if (job.state == "cancelled") return@execute
                 val file = dir.listFiles()
                     ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
@@ -765,6 +764,9 @@ object PhoneEngine {
         }
         if (LookupSupport.looksLikeUnreachable(raw)) {
             return "This site can't be reached from this network. Check the connection or try another network, then tap Retry."
+        }
+        if (LookupSupport.looksLikeHttp403(raw) && raw.contains("TikTok", ignoreCase = true)) {
+            return LookupSupport.tiktokForbiddenMessage()
         }
         val line = raw.lines().lastOrNull { it.contains("ERROR:") } ?: raw.lines().firstOrNull { it.isNotBlank() } ?: raw
         return line.substringAfter("ERROR:").trim().take(300)

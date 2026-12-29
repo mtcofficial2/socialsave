@@ -19,7 +19,9 @@ object LookupSupport {
     const val STREAM_MIN_REMAINING_SEC = 180L
 
     private val ytId = Regex("""(?:youtu\.be/|[?&]v=|/(?:shorts|embed|live|v)/)([A-Za-z0-9_-]{11})""")
-    private val tiktokId = Regex("""/(?:video|photo|v)/(\d{8,})""")
+    // Android org.json.JSONObject.toString() writes '/' as '\/', so a saved
+    // lookup can contain \/video\/<id> instead of /video/<id>.
+    private val tiktokId = Regex("""\\?/(?:video|photo|v)\\?/(\d{8,})""")
     private val instagramId = Regex(
         """(?:instagram\.com|instagr\.am)/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)""",
         RegexOption.IGNORE_CASE,
@@ -65,6 +67,117 @@ object LookupSupport {
         return normalizeUrl(u)
     }
 
+    /**
+     * Android's JSONObject.toString() escapes every '/'. JSON readers accept
+     * '\/', but text searches for "/video/<id>" do not. Undo that escape
+     * without turning a literal backslash-plus-slash ('\\/') into '/'.
+     */
+    fun unescapeJsonSolidus(json: String): String {
+        if (!json.contains("\\/")) return json
+        val out = StringBuilder(json.length)
+        var i = 0
+        while (i < json.length) {
+            val c = json[i]
+            if (c == '\\' && i + 1 < json.length) {
+                val next = json[i + 1]
+                if (next == '/') out.append('/')
+                else {
+                    out.append(c)
+                    out.append(next)
+                }
+                i += 2
+            } else {
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    fun tiktokVideoId(text: String): String? =
+        tiktokId.find(text)?.groupValues?.get(1)
+
+    fun jsonStringField(json: String, field: String): String? {
+        val plain = unescapeJsonSolidus(json)
+        val fieldRe = Regex(""""${Regex.escape(field)}"\s*:\s*"((?:\\.|[^"\\])*)"""")
+        val raw = fieldRe.find(plain)?.groupValues?.get(1) ?: return null
+        return unescapeJsonString(raw)
+    }
+
+    private fun unescapeJsonString(raw: String): String {
+        if (!raw.contains('\\')) return raw
+        val out = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c == '\\' && i + 1 < raw.length) {
+                when (val next = raw[i + 1]) {
+                    '/', '\\', '"' -> out.append(next)
+                    'n' -> out.append('\n')
+                    't' -> out.append('\t')
+                    'r' -> out.append('\r')
+                    else -> {
+                        out.append(c)
+                        out.append(next)
+                    }
+                }
+                i += 2
+            } else {
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    /**
+     * Every cache key a lookup should be stored under. The paste can be a
+     * short vm/vt.tiktok.com (or other share) link, while the save is asked
+     * with the canonical webpage URL from the lookup JSON.
+     */
+    fun cacheKeys(url: String, json: String = ""): List<String> {
+        val keys = LinkedHashSet<String>()
+        fun addFrom(text: String?) {
+            if (text.isNullOrBlank()) return
+            keys += cacheKey(text)
+            tiktokVideoId(text)?.let { keys += "tt:$it" }
+        }
+        addFrom(url)
+        if (json.isNotBlank()) {
+            addFrom(jsonStringField(json, "webpage_url"))
+            addFrom(jsonStringField(json, "original_url"))
+            tiktokVideoId(json)?.let { keys += "tt:$it" }
+            val extractor = jsonStringField(json, "extractor")
+                ?: jsonStringField(json, "ie_key")
+                ?: ""
+            if (extractor.contains("TikTok", ignoreCase = true)) {
+                jsonStringField(json, "id")
+                    ?.takeIf { id -> id.matches(Regex("""\d{8,}""")) }
+                    ?.let { keys += "tt:$it" }
+            }
+        }
+        return keys.toList()
+    }
+
+    fun isTikTok(url: String): Boolean {
+        val host = try {
+            URI(url.trim()).host?.lowercase().orEmpty()
+        } catch (_: Exception) {
+            url.lowercase()
+        }
+        return host.contains("tiktok")
+    }
+
+    fun looksLikeHttp403(message: String?): Boolean {
+        val m = (message ?: "").lowercase()
+        return m.contains("http error 403") ||
+            m.contains("403: forbidden") ||
+            (m.contains("403") && m.contains("forbidden"))
+    }
+
+    fun tiktokForbiddenMessage(): String =
+        "TikTok refused this download. Wait a moment, then tap Retry."
+
     fun normalizeUrl(url: String): String {
         val trimmed = url.trim()
         val uri = try {
@@ -96,7 +209,8 @@ object LookupSupport {
      * the TTL still applies.
      */
     fun streamsFresh(json: String, nowSec: Long, minRemainingSec: Long = STREAM_MIN_REMAINING_SEC): Boolean {
-        val formats = formatsArray(json) ?: return true
+        val plain = unescapeJsonSolidus(json)
+        val formats = formatsArray(plain) ?: return true
         var soonest = Long.MAX_VALUE
         val url = Regex(""""url"\s*:\s*"(https:[^"]+)"""")
         for (match in url.findAll(formats)) {
@@ -206,4 +320,60 @@ object LookupSupport {
     }
 
     fun probeFailed(result: Probe): Boolean = result == Probe.UNREACHABLE || result == Probe.TIMEOUT
+
+    private const val H264 = "[vcodec~='^(avc|h264)']"
+    private const val AAC = "[acodec~='^(mp4a|aac)']"
+    // TikTok's "download" format is the watermarked share copy.
+    private const val NOWM = "[format_id!=download]"
+
+    /**
+     * "auto" is the default and the TikTok-ready pick: up to 1080p, H.264 + AAC,
+     * up to 30 fps first, so the prep step only has to repack. YouTube's only
+     * progressive H.264 is 360p, so YouTube goes DASH-first; TikTok and the
+     * rest offer progressive H.264 with sound, so those go progressive-first
+     * (no merge). "original" and explicit heights keep higher quality.
+     *
+     * Portrait clips are taller than they are wide: a 1080x1920 Short is 1080p,
+     * so a height pick also accepts a matching width.
+     */
+    fun selector(formatId: String, url: String): String {
+        if (formatId == "audio") return "ba[ext=m4a]/ba/b"
+        if (formatId == "audio-mp3") return "ba/b"
+        if (formatId == "original") return "bv*+ba/b"
+        val height = formatId.removeSuffix("p").toIntOrNull()
+        if (formatId == "auto" || (height == null && formatId != "tiktok")) {
+            // Best quality, no cap. The -S sort still takes H.264 at equal height.
+            return "bv*+ba/b"
+        }
+        if (height == null || formatId == "tiktok") {
+            // Long side <= 1920 means up to 1080p in portrait and landscape.
+            val c = "[height<=?1920][width<=?1920]"
+            return if (isYouTube(url)) {
+                "bv*$c$H264[fps<=?30]+ba$AAC/bv*$c$H264+ba$AAC/bv*$c$H264+ba/bv*$c+ba/b$c/b"
+            } else {
+                "b$c$H264$NOWM[acodec!=none][fps<=?30]/b$c$H264$NOWM[acodec!=none]/bv*$c$H264$NOWM+ba/b$c$NOWM[acodec!=none]/bv*$c+ba/b"
+            }
+        }
+        // Each slash is a yt-dlp alternative. A combined "[height<=N]/[width<=N]"
+        // is not a format: the second half is a bare filter.
+        val dash = "bv*[height<=$height]+ba/bv*[width<=$height]+ba/" +
+            "b[height<=$height][acodec!=none][vcodec!=none]/" +
+            "b[width<=$height][acodec!=none][vcodec!=none]/" +
+            "b[height<=$height]/b[width<=$height]/b"
+        // H.264 + AAC at the asked height. VP9, AV1, or Opus in an MP4 is
+        // still 1080p or 720p, and TikTok says it could not decode it.
+        // YouTube has no H.264 above 1080p. 70% of the height still counts
+        // (a letterboxed 1920x804 frame is a 1080p film).
+        val lo = height * 7 / 10
+        return if (height <= 1080) {
+            "bv*[height<=$height][height>=$lo]$H264+ba$AAC/" +
+                "bv*[width<=$height][width>=$lo][height>$height]$H264+ba$AAC/" +
+                "bv*[height<=$height][height>=$lo]$H264+ba[ext=m4a]/" +
+                "bv*[width<=$height][width>=$lo][height>$height]$H264+ba[ext=m4a]/" +
+                "b[height<=$height][height>=$lo]$H264[acodec!=none]/" +
+                "b[width<=$height][width>=$lo][height>$height]$H264[acodec!=none]/" +
+                "bv*[height<=$height]$H264+ba$AAC/" +
+                "bv*[width<=$height][height>$height]$H264+ba$AAC/$dash"
+        } else dash
+    }
 }
