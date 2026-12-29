@@ -11,16 +11,19 @@ import (
 func TestWebStaticCacheControlAndRevalidate(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"index.html":                "<title>SocialSave</title>",
-		"flutter_service_worker.js": "self.addEventListener('install',()=>{});",
-		"version.json":              `{"version":"1.0.0"}`,
-		"manifest.json":             `{"name":"SocialSave"}`,
-		"flutter_bootstrap.js":      "console.log('boot')",
-		"main.dart.js":              "console.log('app')",
-		"assets/FontManifest.json":  "[]",
-		"canvaskit/canvaskit.js":    "console.log('ck')",
-		"icons/Icon-192.png":        "png",
-		"favicon.png":               "png",
+		"index.html":                    "<title>SocialSave</title>",
+		"flutter_service_worker.js":     "self.addEventListener('install',()=>{});",
+		"version.json":                  `{"version":"1.0.0"}`,
+		"manifest.json":                 `{"name":"SocialSave"}`,
+		"flutter_bootstrap.js":          "console.log('boot')",
+		"flutter.js":                    "console.log('loader')",
+		"main.dart.js":                  "console.log('app')",
+		"assets/FontManifest.json":      "[]",
+		"canvaskit/canvaskit.js":        "console.log('ck')",
+		"icons/Icon-192.png":            "png",
+		"favicon.png":                   "png",
+		".last_build_id":                "abc123",
+		"assets/AssetManifest.bin.json": `{}`,
 	}
 	for name, body := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -34,7 +37,7 @@ func TestWebStaticCacheControlAndRevalidate(t *testing.T) {
 	app := testApp(t)
 	app.Config.WebRoot = dir
 
-	short := []string{"/", "/index.html", "/flutter_service_worker.js", "/version.json", "/manifest.json", "/flutter_bootstrap.js", "/chat"}
+	short := []string{"/", "/index.html", "/flutter_service_worker.js", "/version.json", "/manifest.json", "/flutter_bootstrap.js", "/flutter.js", "/main.dart.js", "/assets/FontManifest.json", "/assets/AssetManifest.bin.json", "/canvaskit/canvaskit.js", "/.last_build_id", "/chat"}
 	for _, path := range short {
 		response := httptest.NewRecorder()
 		app.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -52,7 +55,23 @@ func TestWebStaticCacheControlAndRevalidate(t *testing.T) {
 		}
 	}
 
-	long := []string{"/main.dart.js", "/assets/FontManifest.json", "/canvaskit/canvaskit.js", "/icons/Icon-192.png", "/favicon.png"}
+	for _, path := range short {
+		response := httptest.NewRecorder()
+		app.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		etag := response.Header().Get("ETag")
+		cached := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("If-None-Match", etag)
+		app.Router().ServeHTTP(cached, request)
+		if cached.Code != http.StatusNotModified {
+			t.Fatalf("%s If-None-Match status %d", path, cached.Code)
+		}
+		if cached.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s 304 lost Cache-Control", path)
+		}
+	}
+
+	long := []string{"/icons/Icon-192.png", "/favicon.png"}
 	for _, path := range long {
 		response := httptest.NewRecorder()
 		app.Router().ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

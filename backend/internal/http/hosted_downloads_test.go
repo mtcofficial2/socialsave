@@ -22,7 +22,6 @@ func TestHostedModeRejectsVideoDownloadEndpoints(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/v1/analyze", `{"url":"https://example.com/video.mp4"}`},
 		{http.MethodPost, "/api/v1/download", `{"url":"https://example.com/video.mp4","format_id":"best"}`},
-		{http.MethodPost, "/api/v1/playlist", `{"url":"https://example.com/playlist"}`},
 		{http.MethodGet, "/api/v1/download/job-1", ""},
 		{http.MethodGet, "/api/v1/files/not-a-real-token", ""},
 	}
@@ -63,6 +62,15 @@ func TestHostedModeRejectsVideoDownloadEndpoints(t *testing.T) {
 	if platforms.Code != http.StatusOK {
 		t.Fatalf("platforms %d %s", platforms.Code, platforms.Body.String())
 	}
+
+	playlist := httptest.NewRecorder()
+	app.Router().ServeHTTP(playlist, httptest.NewRequest(http.MethodPost, "/api/v1/playlist", strings.NewReader(`{"url":"nope"}`)))
+	if playlist.Code == http.StatusGone || strings.Contains(playlist.Body.String(), want.Message) {
+		t.Fatalf("hosted playlist lookup must stay available, got %d %s", playlist.Code, playlist.Body.String())
+	}
+	if playlist.Code != http.StatusBadRequest {
+		t.Fatalf("hosted playlist validation status %d body %s", playlist.Code, playlist.Body.String())
+	}
 }
 
 func TestLocalEngineStillAllowsAnalyzeValidation(t *testing.T) {
@@ -76,5 +84,10 @@ func TestLocalEngineStillAllowsAnalyzeValidation(t *testing.T) {
 	}
 	if strings.Contains(response.Body.String(), "Video downloads now run on your device") {
 		t.Fatal("LOCAL_ENGINE=1 must keep the download API open")
+	}
+	playlist := httptest.NewRecorder()
+	app.Router().ServeHTTP(playlist, httptest.NewRequest(http.MethodPost, "/api/v1/playlist", strings.NewReader(`{"url":"nope"}`)))
+	if playlist.Code != http.StatusBadRequest {
+		t.Fatalf("local engine playlist status %d body %s", playlist.Code, playlist.Body.String())
 	}
 }

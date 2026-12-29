@@ -14,23 +14,17 @@ const (
 )
 
 // webCacheControl picks a Cache-Control value for a Flutter web file.
-// Entrypoints stay fresh across deploys. Other built files can sit in
-// Cloudflare and the browser for a week.
+// Release-tied files revalidate with ETag so a new deploy is picked up
+// without sending unchanged bytes again. Icons and the favicon rarely
+// change and can stay cached for a week.
 func webCacheControl(rel string) string {
 	rel = strings.TrimPrefix(path.Clean("/"+rel), "/")
 	base := path.Base(rel)
-	switch base {
-	case "index.html", "flutter_service_worker.js", "version.json", "manifest.json", "flutter_bootstrap.js", "flutter.js":
-		return webCacheRevalidate
-	}
 	switch {
-	case rel == "main.dart.js",
-		strings.HasPrefix(rel, "assets/"),
-		strings.HasPrefix(rel, "canvaskit/"),
-		strings.HasPrefix(rel, "icons/"):
+	case strings.HasPrefix(rel, "icons/"), base == "favicon.png":
 		return webCacheLong
 	default:
-		return webCacheLong
+		return webCacheRevalidate
 	}
 }
 
