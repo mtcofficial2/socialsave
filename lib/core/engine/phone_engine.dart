@@ -219,10 +219,10 @@ class PhoneEngine {
     }
   }
 
-  static Future<MediaInfo> analyze(String url) async {
+  static Future<MediaInfo> analyze(String url, {bool refresh = false}) async {
     String raw;
     try {
-      raw = await _channel.invokeMethod<String>('info', {'url': url}) ?? '';
+      raw = await _channel.invokeMethod<String>('info', {'url': url, 'refresh': refresh}) ?? '';
     } catch (e) {
       throw _error(e);
     }

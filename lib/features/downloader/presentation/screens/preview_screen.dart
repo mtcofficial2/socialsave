@@ -59,9 +59,9 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
     }
   }
 
-  Future<void> _lookupLink(String url) async {
+  Future<void> _lookupLink(String url, {bool refresh = false}) async {
     try {
-      final media = await ref.read(mediaRepositoryProvider).analyze(url);
+      final media = await ref.read(mediaRepositoryProvider).analyze(url, refresh: refresh);
       if (!mounted) return;
       setState(() {
         _loaded = media;
@@ -90,7 +90,15 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
         url: pending ?? '',
         error: _error,
         loading: _lookup,
-        onRetry: pending == null ? null : () => _lookupLink(pending),
+        onRetry: pending == null
+            ? null
+            : () {
+                setState(() {
+                  _error = null;
+                  _lookup = true;
+                });
+                _lookupLink(pending, refresh: true);
+              },
         onTryServer: null,
       );
     }

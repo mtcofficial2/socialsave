@@ -4,7 +4,8 @@ import 'package:social_save/shared/models/platform_catalog.dart';
 import 'package:social_save/shared/models/playlist_entry.dart';
 
 abstract class MediaRepository {
-  Future<MediaInfo> analyze(String url);
+  /// [refresh] skips a recent on-device lookup so Retry can fetch again.
+  Future<MediaInfo> analyze(String url, {bool refresh = false});
 
   Future<DownloadTicket> requestDownload({
     required String url,

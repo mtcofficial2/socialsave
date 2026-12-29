@@ -14,6 +14,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * "Download on this phone (no server)": yt-dlp + Python + ffmpeg + QuickJS
@@ -59,14 +60,20 @@ object PhoneEngine {
                     } catch (e: Exception) {
                         YoutubeDL.updateYoutubeDL(app, YoutubeDL.UpdateChannel.NIGHTLY)
                     }
+                    clearInfoCache()
                     mapOf("status" to (outcome?.name ?: "UNKNOWN"), "version" to YoutubeDL.version(app))
                 }
                 "ytSignedIn" -> result.success(YouTubeLogin.signedIn(app))
                 "ytSignIn" -> { YouTubeLogin.start(app); result.success(true) }
-                "ytSignOut" -> { YouTubeLogin.signOut(app); result.success(true) }
+                "ytSignOut" -> {
+                    YouTubeLogin.signOut(app)
+                    clearInfoCache()
+                    result.success(true)
+                }
                 "info" -> {
                     val url = call.argument<String>("url") ?: ""
-                    background(result) { info(url) }
+                    val refresh = call.argument<Boolean>("refresh") ?: false
+                    background(result) { info(url, refresh) }
                 }
                 "playlist" -> {
                     val url = call.argument<String>("url") ?: ""
@@ -148,40 +155,79 @@ object PhoneEngine {
         warmed = true
     }
 
-    private val ytId = Regex("""(?:youtu\.be/|[?&]v=|/(?:shorts|embed|live|v)/)([A-Za-z0-9_-]{11})""")
     private val tiktokId = Regex("""/(?:video|photo|v)/(\d{8,})""")
-    private val trackingParam = Regex("""^(si|feature|pp|utm_[a-z]+|igsh|igshid|is_from_webapp|sender_device|_r|_t)=""")
 
     /** One key per video: shorts, youtu.be, watch and embed links (with or without si=) match. */
-    private fun cacheKey(url: String): String {
-        val u = url.trim()
-        if (isYouTube(u)) ytId.find(u)?.let { return "yt:" + it.groupValues[1] }
-        // A share link and the full /video/ link are the same post. Keying the
-        // whole URL made the save miss the analyze and open the page again.
-        tiktokId.find(u)?.let { return "tt:" + it.groupValues[1] }
-        val q = u.indexOf('?')
-        if (q < 0) return u.removeSuffix("/")
-        val kept = u.substring(q + 1).split('&').filter { it.isNotEmpty() && !trackingParam.containsMatchIn(it) }
-        val base = u.substring(0, q).removeSuffix("/")
-        return if (kept.isEmpty()) base else base + "?" + kept.joinToString("&")
+    private fun cacheKey(url: String): String = LookupSupport.cacheKey(url)
+
+    private const val COOKIE_STAMP = "yt_cookie_stamp"
+
+    private fun cookieStamp(): String {
+        val file = YouTubeLogin.cookieFile(app)
+        return if (file == null) "out" else "${file.lastModified()}:${file.length()}"
     }
 
-    private fun cachedInfo(url: String): File? {
+    /** Drop cached lookups when YouTube cookies appear, change, or go away. */
+    private fun syncCookieCache() {
+        val now = cookieStamp()
+        val previous = prefs().getString(COOKIE_STAMP, null)
+        if (previous == null) {
+            prefs().edit().putString(COOKIE_STAMP, now).apply()
+            return
+        }
+        if (previous != now) {
+            clearInfoCache()
+            prefs().edit().putString(COOKIE_STAMP, now).apply()
+        }
+    }
+
+    private fun clearInfoCache() {
+        infoCache.clear()
+        File(app.cacheDir, "phone_engine_info").listFiles()?.forEach { it.delete() }
+    }
+
+    private fun cachedInfo(url: String, requireFreshStreams: Boolean = false): File? {
+        syncCookieCache()
         val key = cacheKey(url)
         val hit = infoCache[key]
-        if (hit != null) {
-            if (SystemClock.elapsedRealtime() - hit.first > INFO_TTL_MS || !hit.second.isFile) {
-                infoCache.remove(key)
+        val file = when {
+            hit != null -> {
+                if (SystemClock.elapsedRealtime() - hit.first > INFO_TTL_MS || !hit.second.isFile) {
+                    infoCache.remove(key)
+                    null
+                } else hit.second
+            }
+            else -> {
+                // The file outlives the in-memory map, so a save still skips a second
+                // TikTok page fetch after the process has been backgrounded.
+                val disk = infoFile(key)
+                if (!disk.isFile || System.currentTimeMillis() - disk.lastModified() > INFO_TTL_MS) null
+                else {
+                    infoCache[key] = SystemClock.elapsedRealtime() to disk
+                    disk
+                }
+            }
+        } ?: return null
+        if (requireFreshStreams) {
+            val json = try { file.readText() } catch (_: Throwable) { return null }
+            if (!LookupSupport.streamsFresh(json, System.currentTimeMillis() / 1000)) {
+                forget(url)
                 return null
             }
-            return hit.second
         }
-        // The file outlives the in-memory map, so a save still skips a second
-        // TikTok page fetch after the process has been backgrounded.
-        val file = infoFile(key)
-        if (!file.isFile || System.currentTimeMillis() - file.lastModified() > INFO_TTL_MS) return null
-        infoCache[key] = SystemClock.elapsedRealtime() to file
         return file
+    }
+
+    private fun forget(url: String) {
+        val key = cacheKey(url)
+        infoCache.remove(key)
+        infoFile(key).delete()
+    }
+
+    private fun cachedJson(url: String): String? {
+        val file = cachedInfo(url, requireFreshStreams = true) ?: return null
+        val json = try { file.readText() } catch (_: Throwable) { return null }
+        return json.takeIf { it.contains('{') && hasVideo(it) }
     }
 
     private fun <T> background(result: MethodChannel.Result, work: () -> T) {
@@ -196,7 +242,9 @@ object PhoneEngine {
         }
     }
 
-    private fun info(url: String): String {
+    private fun info(url: String, refresh: Boolean = false): String {
+        if (refresh) forget(url)
+        else cachedJson(url)?.let { return it }
         prepare()
         return withClients(url) { clients ->
             val request = YoutubeDLRequest(url)
@@ -206,7 +254,7 @@ object PhoneEngine {
                 .addOption("--no-warnings")
                 .addOption("--socket-timeout", if (clients != null) 8 else 25)
             youtubeOptions(request, clients)
-            val out = YoutubeDL.execute(request).out
+            val out = executeExtract(url, request)
             if (clients != null && !hasVideo(out)) throw IllegalStateException("requested format is not available ($clients: no video formats)")
             remember(url, out)
             out
@@ -224,7 +272,46 @@ object PhoneEngine {
             .addOption("--playlist-end", "40")
             .addOption("--socket-timeout", "20")
         youtubeOptions(request, null)
-        return YoutubeDL.execute(request).out
+        return executeExtract(url, request)
+    }
+
+    /**
+     * Run yt-dlp while a TCP probe checks the first hop. The probe starts with
+     * the extract, so a reachable site pays no extra wait. A refused, unroutable,
+     * or black-holed host fails in about [LookupSupport.PROBE_TIMEOUT_MS]
+     * instead of the 25 s socket timeout. HTTP redirects stay inside yt-dlp.
+     */
+    private fun executeExtract(url: String, request: YoutubeDLRequest): String {
+        val processId = "info-${System.nanoTime()}"
+        val probeFailed = AtomicBoolean(false)
+        val probe = Thread({
+            val result = LookupSupport.probe(url)
+            if (LookupSupport.probeFailed(result)) {
+                probeFailed.set(true)
+                // execute() registers the process id after start; retry briefly
+                // so a fast DNS failure still stops yt-dlp.
+                val deadline = System.currentTimeMillis() + 2_000
+                while (System.currentTimeMillis() < deadline) {
+                    val stopped = try { YoutubeDL.destroyProcessById(processId) } catch (_: Exception) { false }
+                    if (stopped) break
+                    try { Thread.sleep(40) } catch (_: InterruptedException) { break }
+                }
+            }
+        }, "ss-probe").apply { isDaemon = true; start() }
+        try {
+            val out = YoutubeDL.execute(request, processId).out
+            probe.interrupt()
+            return out
+        } catch (e: YoutubeDL.CanceledException) {
+            if (probeFailed.get()) throw IllegalStateException(LookupSupport.unreachableMessage(url))
+            throw e
+        } catch (e: Throwable) {
+            try { probe.join(400) } catch (_: InterruptedException) {}
+            if (probeFailed.get() || LookupSupport.looksLikeUnreachable(e.message)) {
+                throw IllegalStateException(LookupSupport.unreachableMessage(url))
+            }
+            throw e
+        }
     }
 
     private fun infoFile(key: String): File {
@@ -380,12 +467,7 @@ object PhoneEngine {
     } catch (e: Throwable) { Log.w(TAG, "jsc plugin: ${e.message}"); null }
 
     /** No network: every client would fail the same way, so stop and blame nothing. */
-    private fun isNetworkError(message: String?): Boolean {
-        val m = (message ?: "").lowercase()
-        return m.contains("errno 7]") || m.contains("errno 101]") || m.contains("errno 111]") ||
-            m.contains("no address associated") || m.contains("network is unreachable") ||
-            m.contains("failed to resolve") || m.contains("connection refused") || m.contains("name or service not known")
-    }
+    private fun isNetworkError(message: String?): Boolean = LookupSupport.looksLikeUnreachable(message)
 
     /** Runs [work] with each client set until one gets past the bot check. */
     private fun <T> withClients(url: String, work: (String?) -> T): T {
@@ -467,7 +549,7 @@ object PhoneEngine {
         pool.execute {
             try {
                 prepare()
-                val cached = cachedInfo(url)
+                val cached = cachedInfo(url, requireFreshStreams = true)
                 var done = false
                 if (cached != null) {
                     // Reuse the analyze result: no second extraction.
@@ -554,6 +636,12 @@ object PhoneEngine {
             return if (YouTubeLogin.signedIn(app))
                 "YouTube asked this phone to prove it isn't a bot, even signed in. Tap Sign in to YouTube to sign in again, then Retry."
             else "YouTube asked this phone to prove it isn't a bot. Tap Sign in to YouTube, then Retry."
+        }
+        if (raw.contains("can't be reached from this network")) {
+            return raw.lines().first { it.contains("can't be reached from this network") }.trim().take(300)
+        }
+        if (LookupSupport.looksLikeUnreachable(raw)) {
+            return "This site can't be reached from this network. Check the connection or try another network, then tap Retry."
         }
         val line = raw.lines().lastOrNull { it.contains("ERROR:") } ?: raw.lines().firstOrNull { it.isNotBlank() } ?: raw
         return line.substringAfter("ERROR:").trim().take(300)

@@ -46,9 +46,9 @@ class RoutingMediaRepository implements MediaRepository {
   }
 
   @override
-  Future<MediaInfo> analyze(String url) async {
+  Future<MediaInfo> analyze(String url, {bool refresh = false}) async {
     await _requirePhoneEngine();
-    return PhoneEngine.analyze(_valid(url));
+    return PhoneEngine.analyze(_valid(url), refresh: refresh);
   }
 
   @override
