@@ -37,6 +37,16 @@ object YouTubeLogin {
         val cm = CookieManager.getInstance()
         cm.removeAllCookies(null)
         cm.flush()
+        PhoneEngine.noteYouTubeAuth("out")
+    }
+
+    /** Stable account marker from the cookies this app just wrote. */
+    fun accountStamp(context: Context): String {
+        val text = cookieFile(context)?.readText().orEmpty()
+        val id = Regex("""\t(?:LOGIN_INFO|SAPISID|__Secure-3PSID)\t([^\n]+)""")
+            .find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        if (id.isEmpty()) return if (signedIn(context)) "in" else "out"
+        return "in:" + id.hashCode().toUInt().toString(16)
     }
 
     /** Writes the WebView's cookies; true when the YouTube login cookies are there. */
@@ -65,7 +75,9 @@ object YouTubeLogin {
             }
         }
         File(context.filesDir, FILE).writeText(sb.toString())
-        return signedIn(context)
+        val ok = signedIn(context)
+        PhoneEngine.noteYouTubeAuth(if (ok) accountStamp(context) else "out")
+        return ok
     }
 }
 

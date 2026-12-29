@@ -33,4 +33,25 @@ void main() {
     expect(media.title, 'Me at the zoo');
     expect(media.formats.map((f) => f.id), containsAll(['original', '360p', 'auto']));
   });
+
+  test('a 1080x1920 Short is offered as 1080p, not 2160p', () {
+    final media = PhoneEngine.parseInfo({
+      'title': 'Short',
+      'webpage_url': 'https://www.youtube.com/shorts/bCb0TGkGGaM',
+      'formats': [
+        {
+          'format_id': '137',
+          'vcodec': 'avc1',
+          'acodec': 'none',
+          'height': 1920,
+          'width': 1080,
+          'tbr': 2500,
+        },
+      ],
+    }, 'https://www.youtube.com/shorts/bCb0TGkGGaM');
+    expect(media.formats.map((f) => f.id), contains('1080p'));
+    expect(media.formats.map((f) => f.id), isNot(contains('2160p')));
+    final picked = media.formats.firstWhere((f) => f.id == '1080p');
+    expect(picked.displayQuality, '1080p');
+  });
 }

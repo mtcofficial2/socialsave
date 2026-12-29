@@ -31,12 +31,16 @@ fun main() {
     check(LookupSupport.cacheKey(tt) == "tt:7724477482014887199", "tiktok id")
 
     val now = 1_700_000_000L
-    check(LookupSupport.streamsFresh("""{"url":"https://x/v?expire=${now + 3600}"}""", now), "fresh expire")
-    check(!LookupSupport.streamsFresh("""{"url":"https://x/v?expire=${now + 30}"}""", now), "soon expire")
-    check(!LookupSupport.streamsFresh("""{"url":"https://x/v?expire=${now - 10}"}""", now), "past expire")
+    check(LookupSupport.streamsFresh("""{"formats":[{"url":"https://x/v?expire=${now + 3600}"}]}""", now), "fresh expire")
+    check(!LookupSupport.streamsFresh("""{"formats":[{"url":"https://x/v?expire=${now + 30}"}]}""", now), "soon expire")
+    check(!LookupSupport.streamsFresh("""{"formats":[{"url":"https://x/v?expire=${now - 10}"}]}""", now), "past expire")
     check(LookupSupport.streamsFresh("""{"title":"no urls"}""", now), "no expiry stamps")
+    val formatFresh = """{"formats":[{"url":"https://x/v?expire=${now + 3600}"}],"automatic_captions":{"en":[{"url":"https://x/c?expire=${now - 10}"}]}}"""
+    check(LookupSupport.streamsFresh(formatFresh, now), "caption expiry ignored")
+    val formatStale = """{"formats":[{"url":"https://x/v?expire=${now + 30}"}],"thumbnails":[{"url":"https://x/t?expire=${now + 99999}"}]}"""
+    check(!LookupSupport.streamsFresh(formatStale, now), "format expiry counted")
     val oe = (now + 3600).toString(16)
-    check(LookupSupport.streamsFresh("""{"url":"https://x/v?oe=$oe"}""", now), "fresh oe")
+    check(LookupSupport.streamsFresh("""{"formats":[{"url":"https://x/v?oe=$oe"}]}""", now), "fresh oe")
 
     check(LookupSupport.siteName("https://www.facebook.com/reel/1") == "Facebook", "facebook name")
     check(

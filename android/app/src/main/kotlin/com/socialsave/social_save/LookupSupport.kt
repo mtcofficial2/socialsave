@@ -91,20 +91,40 @@ object LookupSupport {
     }
 
     /**
-     * False when a format URL carries an expiry that is already past or
-     * within [STREAM_MIN_REMAINING_SEC]. JSON with no expiry stamps is kept;
+     * False when a media format URL expires within [STREAM_MIN_REMAINING_SEC].
+     * Caption and thumbnail URLs are ignored. JSON with no format expiry is kept;
      * the TTL still applies.
      */
     fun streamsFresh(json: String, nowSec: Long, minRemainingSec: Long = STREAM_MIN_REMAINING_SEC): Boolean {
+        val formats = formatsArray(json) ?: return true
         var soonest = Long.MAX_VALUE
-        for (match in expireQuery.findAll(json)) {
-            match.groupValues[1].toLongOrNull()?.let { soonest = minOf(soonest, it) }
-        }
-        for (match in oeQuery.findAll(json)) {
-            match.groupValues[1].toLongOrNull(16)?.let { soonest = minOf(soonest, it) }
+        val url = Regex(""""url"\s*:\s*"(https:[^"]+)"""")
+        for (match in url.findAll(formats)) {
+            val media = match.groupValues[1]
+            expireQuery.find(media)?.groupValues?.get(1)?.toLongOrNull()?.let { soonest = minOf(soonest, it) }
+            oeQuery.find(media)?.groupValues?.get(1)?.toLongOrNull(16)?.let { soonest = minOf(soonest, it) }
         }
         if (soonest == Long.MAX_VALUE) return true
         return soonest - nowSec > minRemainingSec
+    }
+
+    /** The `"formats": [ ... ]` slice, or null when the key is absent. */
+    fun formatsArray(json: String): String? {
+        val key = json.indexOf("\"formats\"")
+        if (key < 0) return null
+        val start = json.indexOf('[', key)
+        if (start < 0) return null
+        var depth = 0
+        for (i in start until json.length) {
+            when (json[i]) {
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) return json.substring(start, i + 1)
+                }
+            }
+        }
+        return null
     }
 
     fun siteName(url: String): String {
