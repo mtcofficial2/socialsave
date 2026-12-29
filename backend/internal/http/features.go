@@ -18,6 +18,9 @@ import (
 )
 
 func (s *Server) playlist(w http.ResponseWriter, r *http.Request) {
+	// Metadata-only listing stays available on the hosted API so already
+	// installed apps can still open playlists, channels, and followed creators.
+	// Analyze, prepare, and file delivery stay disabled unless LOCAL_ENGINE=1.
 	var body models.AnalyzeRequest
 	if err := readJSON(w, r, &body); err != nil {
 		writeError(w, err)

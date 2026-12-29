@@ -289,8 +289,10 @@ func (c *chatRoom) noteInstall(ctx context.Context, id, platform, version, name,
 			row.LastDownload = now
 		}
 		c.mu.Unlock()
-		if changed || stale {
+		if changed {
 			c.persist(ctx)
+		} else if stale {
+			c.persistEphemeral(ctx)
 		}
 		return true
 	}

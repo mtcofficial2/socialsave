@@ -8,16 +8,9 @@ import 'package:social_save/shared/models/media_info.dart';
 import 'package:social_save/shared/models/platform_catalog.dart';
 import 'package:social_save/shared/models/playlist_entry.dart';
 
-/// Android: analyze and save go to the on-phone engine while "Download on
-/// this phone (no server)" is on, and to the hosted API otherwise. Job
-/// status follows the job id, so a save keeps its engine if the switch
-/// changes mid-way. While the switch is on there is no silent fallback: an
-/// engine error is shown with "Try with server", which calls [hosted]
-/// explicitly. A TikTok-ready yes while the switch is off uses the phone
-/// engine on a 64-bit phone. Auto, Best, and Original then pick H.264 at
-/// 1080p and 30 fps, so the prep step is a repack. If that engine cannot
-/// start, or the phone job fails later, the save uses [hosted] once.
-/// YouTube's bot check stays on the phone.
+/// Android: analyze, playlist, and save always run on the on-phone engine.
+/// The hosted Render API no longer prepares videos. A 32-bit phone that
+/// cannot run the engine gets a clear message instead of a server download.
 class RoutingMediaRepository implements MediaRepository {
   RoutingMediaRepository({required this.hosted, required UrlValidator urlValidator})
       : _urlValidator = urlValidator;
@@ -36,72 +29,48 @@ class RoutingMediaRepository implements MediaRepository {
     return result.normalized.toString();
   }
 
-  bool _marked(Set<String> set, String url) {
-    if (set.isEmpty) return false;
-    if (set.contains(url.trim())) return true;
-    final result = _urlValidator.validate(url);
-    return result.normalized != null && set.contains(result.normalized.toString());
+  Future<void> _requirePhoneEngine() async {
+    if (await PhoneEngine.canRunOnThisPhone()) return;
+    throw const AppException(
+      code: AppErrorCode.platformUnavailable,
+      message: ErrorMessages.onDeviceDownloadsOnly,
+    );
   }
-
-  bool _serverOnce(String url) => _marked(PhoneEngine.serverFor, url);
-
-  bool _gaveUp(String url) => _marked(PhoneEngine.fastGaveUp, url);
 
   @override
   Future<MediaInfo> analyze(String url) async {
-    if (await PhoneEngine.isEnabled() && !_serverOnce(url)) {
-      return PhoneEngine.analyze(_valid(url));
-    }
-    return hosted.analyze(url);
+    await _requirePhoneEngine();
+    return PhoneEngine.analyze(_valid(url));
   }
 
   @override
   Future<DownloadTicket> requestDownload({required String url, required String formatId}) async {
-    if (await PhoneEngine.isEnabled()) {
-      if (!_serverOnce(url)) return PhoneEngine.start(url: _valid(url), formatId: formatId);
-      final ticket = await hosted.requestDownload(url: url, formatId: hostedFormatId(formatId));
-      PhoneEngine.serverFor
-        ..remove(url.trim())
-        ..remove(_urlValidator.validate(url).normalized?.toString());
-      return ticket;
-    }
-    // Switch stays off. A TikTok-ready yes still saves on this phone when it
-    // can, so the file arrives already H.264 / 30 fps and the prep step is a
-    // repack. A start failure uses the same hosted file as before.
-    if (tiktokPhoneFastPath(
-          formatId: formatId,
-          supported: true,
-          gaveUp: _gaveUp(url),
-          serverOnce: _serverOnce(url),
-        ) &&
-        await PhoneEngine.canRunOnThisPhone()) {
-      try {
-        return await PhoneEngine.start(url: _valid(url), formatId: formatId);
-      } catch (error) {
-        final message = error is AppException ? error.message : '$error';
-        if (PhoneEngine.isBotCheck(message)) rethrow;
-        PhoneEngine.noteFastGaveUp(url);
-        final normalized = _urlValidator.validate(url).normalized?.toString();
-        if (normalized != null) PhoneEngine.noteFastGaveUp(normalized);
-      }
-    }
-    return hosted.requestDownload(url: url, formatId: hostedFormatId(formatId));
+    await _requirePhoneEngine();
+    return PhoneEngine.start(url: _valid(url), formatId: formatId);
   }
 
   @override
   Future<DownloadJobStatus> getJobStatus(String jobId) {
     if (jobId.startsWith(PhoneEngine.jobPrefix)) return PhoneEngine.job(jobId);
-    return hosted.getJobStatus(jobId);
+    throw const AppException(
+      code: AppErrorCode.platformUnavailable,
+      message: ErrorMessages.onDeviceDownloadsOnly,
+    );
   }
 
   @override
   Future<List<PlatformCapability>> getPlatforms() => hosted.getPlatforms();
 
   @override
-  Future<List<PlaylistEntry>> playlist(String url) => hosted.playlist(url);
+  Future<List<PlaylistEntry>> playlist(String url) async {
+    return (await playlistPage(url)).items;
+  }
 
   @override
-  Future<PlaylistPage> playlistPage(String url) => hosted.playlistPage(url);
+  Future<PlaylistPage> playlistPage(String url) async {
+    await _requirePhoneEngine();
+    return PhoneEngine.playlistPage(_valid(url));
+  }
 
   @override
   Future<String> summarize({required String title, String? author, String? sourceUrl}) =>

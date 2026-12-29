@@ -101,6 +101,18 @@ func PlatformUnavailable(message string) *Error {
 	return newError("platform_unavailable", message, http.StatusServiceUnavailable)
 }
 
+// HostedDownloadsDisabled is returned by the Render API. Video analyze and
+// download now run on the phone or the Windows engine, never on the hosted
+// server. HTTP 410 is used so older apps show this message instead of
+// treating 503 as a cold start and retrying.
+func HostedDownloadsDisabled() *Error {
+	return newError(
+		"platform_unavailable",
+		"Video downloads now run on your device. Please update Social Save or enable on-device downloads in Settings.",
+		http.StatusGone,
+	)
+}
+
 func RateLimited() *Error {
 	return newError(
 		"rate_limited",

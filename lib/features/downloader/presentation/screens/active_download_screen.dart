@@ -278,12 +278,7 @@ class ActiveDownloadScreen extends ConsumerWidget {
                           _FailureCard(
                             message: task.errorMessage!,
                             onRetry: () => manager.retry(task.id),
-                            onTryServer: PhoneEngine.isEngineMessage(task.errorMessage)
-                                ? () {
-                                    PhoneEngine.useServerFor(task.sourceUrl);
-                                    manager.retry(task.id);
-                                  }
-                                : null,
+                            onTryServer: null,
                           ),
                         ],
                         if (task.status == DownloadStatus.completed) ...[
