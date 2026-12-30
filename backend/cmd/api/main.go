@@ -40,6 +40,7 @@ func main() {
 		}()
 	}
 	providers.Configure(cfg)
+	app.Registry.PrimeShort(ctx)
 	go app.Jobs.Run(ctx)
 	stopped := make(chan struct{})
 	go func() {

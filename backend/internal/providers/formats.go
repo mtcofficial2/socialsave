@@ -144,14 +144,28 @@ func formatSelector(quality string, hasFFmpeg bool, maxHeight int) string {
 func compatibleFirst(height int) string {
 	hi := strconv.Itoa(height)
 	lo := strconv.Itoa(height * 7 / 10)
-	return "bv*[height<=" + hi + "][height>=" + lo + "][vcodec^=avc1]+ba[acodec^=mp4a]/" +
+	portrait := portraitFilter(hi)
+	return "bv*" + portrait + "[vcodec^=avc1]+ba[acodec^=mp4a]/" +
+		"bv*" + portrait + "[vcodec^=avc1]+ba[ext=m4a]/" +
+		"bv*" + portrait + "+ba/b" + portrait + "/" +
+		"bv*[height<=" + hi + "][height>=" + lo + "][vcodec^=avc1]+ba[acodec^=mp4a]/" +
 		"bv*[height<=" + hi + "][height>=" + lo + "][vcodec^=avc1]+ba[ext=m4a]/" +
 		"bv*[height<=" + hi + "][vcodec^=avc1]+ba[acodec^=mp4a]/" +
-		dashFirst(height)
+		heightFallback(hi)
+}
+
+// These filters only admit portrait frames excluded by the normal height cap.
+func portraitFilter(limit string) string {
+	return "[width<=" + limit + "][height>" + limit + "]"
 }
 
 func dashFirst(height int) string {
 	limit := strconv.Itoa(height)
+	portrait := portraitFilter(limit)
+	return "bv*" + portrait + "+ba/b" + portrait + "/" + heightFallback(limit)
+}
+
+func heightFallback(limit string) string {
 	return "bv*[height<=" + limit + "]+ba/" +
 		"b[height<=" + limit + "][acodec!=none][vcodec!=none]/" +
 		"b[height<=" + limit + "]/b"
@@ -163,28 +177,30 @@ type thumbInfo struct {
 }
 
 type mediaInfo struct {
-	Type        string         `json:"_type"`
-	Title       string         `json:"title"`
-	Thumbnail   string         `json:"thumbnail"`
-	Thumbnails  []thumbInfo    `json:"thumbnails"`
-	Duration    flexInt        `json:"duration"`
-	Uploader    string         `json:"uploader"`
-	Creator     string         `json:"creator"`
-	Channel     string         `json:"channel"`
-	Ext         string         `json:"ext"`
-	Width       flexInt        `json:"width"`
-	Height      flexInt        `json:"height"`
-	Filesize    flexInt        `json:"filesize"`
-	FilesizeAp  flexInt        `json:"filesize_approx"`
-	URL         string         `json:"url"`
-	WebpageURL  string         `json:"webpage_url"`
-	VCodec      string         `json:"vcodec"`
-	ACodec      string         `json:"acodec"`
-	Protocol    string         `json:"protocol"`
-	TBR         float64        `json:"tbr"`
-	HTTPHeaders map[string]any `json:"http_headers"`
-	Formats     []mediaInfo    `json:"formats"`
-	Entries     []mediaInfo    `json:"entries"`
+	ExtractorKey string         `json:"extractor_key"`
+	Live         bool           `json:"is_live"`
+	Type         string         `json:"_type"`
+	Title        string         `json:"title"`
+	Thumbnail    string         `json:"thumbnail"`
+	Thumbnails   []thumbInfo    `json:"thumbnails"`
+	Duration     flexInt        `json:"duration"`
+	Uploader     string         `json:"uploader"`
+	Creator      string         `json:"creator"`
+	Channel      string         `json:"channel"`
+	Ext          string         `json:"ext"`
+	Width        flexInt        `json:"width"`
+	Height       flexInt        `json:"height"`
+	Filesize     flexInt        `json:"filesize"`
+	FilesizeAp   flexInt        `json:"filesize_approx"`
+	URL          string         `json:"url"`
+	WebpageURL   string         `json:"webpage_url"`
+	VCodec       string         `json:"vcodec"`
+	ACodec       string         `json:"acodec"`
+	Protocol     string         `json:"protocol"`
+	TBR          float64        `json:"tbr"`
+	HTTPHeaders  map[string]any `json:"http_headers"`
+	Formats      []mediaInfo    `json:"formats"`
+	Entries      []mediaInfo    `json:"entries"`
 }
 
 func (info mediaInfo) size() *int64 {
@@ -240,7 +256,7 @@ func BuildFormats(info mediaInfo) []models.MediaFormat {
 		if !hasVideo(item) || item.Height.N == nil || *item.Height.N <= 0 {
 			continue
 		}
-		height := int(*item.Height.N)
+		height := qualityEdge(item)
 		bucket := 2160
 		for _, step := range qualitySteps {
 			if height <= step {
@@ -480,6 +496,14 @@ func directFromInfo(info mediaInfo, rawURL, formatID, title string, cfg config.C
 		return Handle{}, false, nil
 	}
 	maxHeight := RequestedMaxHeight(formatID, cfg.DefaultMaxHeight)
+	// A small muxed stream must not mask a higher-quality portrait pair.
+	if maxHeight != nil && cfg.LocalEngine && hostMatches(hostOf(rawURL), "youtube.com", "youtu.be", "youtube-nocookie.com") {
+		for _, f := range info.Formats {
+			if hasVideo(f) && heightOf(f) > *maxHeight && qualityEdge(f) > 0 && qualityEdge(f) <= *maxHeight {
+				return Handle{}, false, nil
+			}
+		}
+	}
 	stream := PickProgressive(info, maxHeight)
 	if stream == nil || !strings.HasPrefix(stream.URL, "http") || needsSession(stream.URL, stream.Headers) {
 		return Handle{}, false, nil
@@ -514,6 +538,15 @@ func preferDirectFile(progressiveHeight, bestHeight int) bool {
 		return false
 	}
 	return progressiveHeight >= bestHeight
+}
+
+// A vertical 1080x1920 frame belongs in the same quality tier as 1920x1080.
+func qualityEdge(item mediaInfo) int {
+	h := heightOf(item)
+	if item.Width.N != nil && *item.Width.N > 0 && int(*item.Width.N) < h {
+		return int(*item.Width.N)
+	}
+	return h
 }
 
 func heightOf(item mediaInfo) int {

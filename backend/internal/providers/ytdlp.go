@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aviation256444-boop/socialsave/backend/internal/config"
@@ -22,8 +22,11 @@ import (
 // Runner shells out to yt-dlp for platforms that already use it.
 // It does not pass YouTube client overrides, impersonation, or alternate frontends.
 type Runner struct {
-	bin string
-	sem chan struct{}
+	slot    startSlot
+	cache   extractionCache
+	execute func(context.Context, []string, string, string, *ProgressTracker) (string, string, error)
+	bin     string
+	sem     chan struct{}
 }
 
 // NewRunner looks up yt-dlp on PATH. A missing binary fails at call time.
@@ -79,38 +82,7 @@ func findYTDLP() string {
 	return ""
 }
 
-// Extract reads metadata and format URLs without downloading the file.
-// extractCache keeps a successful extraction for a short while, so the
-// Preview / Download request right after Analyze does not run yt-dlp a second
-// time (that was most of Preview's start-up time). Stream URLs stay valid for
-// hours; three minutes is well inside that.
-var extractCache sync.Map // rawURL -> cachedInfo
-
-type cachedInfo struct {
-	info mediaInfo
-	at   time.Time
-}
-
-const extractCacheTTL = 3 * time.Minute
-
-func (r *Runner) Extract(ctx context.Context, rawURL string, cfg config.Config) (mediaInfo, error) {
-	if os.Getenv("SOCIALSAVE_NO_EXTRACT_CACHE") == "1" {
-		return r.extract(ctx, rawURL, cfg)
-	}
-	if v, ok := extractCache.Load(rawURL); ok {
-		if c := v.(cachedInfo); time.Since(c.at) < extractCacheTTL {
-			return c.info, nil
-		}
-		extractCache.Delete(rawURL)
-	}
-	info, err := r.extract(ctx, rawURL, cfg)
-	if err == nil {
-		extractCache.Store(rawURL, cachedInfo{info: info, at: time.Now()})
-	}
-	return info, err
-}
-
-func (r *Runner) extract(ctx context.Context, rawURL string, cfg config.Config) (mediaInfo, error) {
+func (r *Runner) extract(ctx context.Context, rawURL string, cfg config.Config, raw *string) (mediaInfo, error) {
 	if err := r.available(); err != nil {
 		return mediaInfo{}, err
 	}
@@ -122,11 +94,23 @@ func (r *Runner) extract(ctx context.Context, rawURL string, cfg config.Config) 
 		args := append(extractArgs(rawURL, cfg), extra...)
 		args = append(args, "--", rawURL)
 		stdout, errText, err := r.run(ctx, args, "")
+		// Older tools may return a placeholder instead of a JSON object. Retry
+		// only invalid successful output, never a platform refusal or timeout.
+		if err == nil && args[0] == "--print" && ctx.Err() == nil {
+			payload := shortPayload(stdout)
+			if info, ok := decodeShortOutput(payload); ok {
+				*raw = payload
+				return unwrapInfo(info)
+			}
+			args = append([]string{"--dump-single-json"}, args[2:]...)
+			stdout, errText, err = r.run(ctx, args, "")
+		}
 		if err == nil {
 			info, decErr := decodeInfo(stdout)
 			if decErr != nil {
 				return mediaInfo{}, decErr
 			}
+			*raw = strings.TrimSpace(stdout[strings.IndexByte(stdout, '{'):])
 			return unwrapInfo(info)
 		}
 		stderr, runErr = errText, err
@@ -163,26 +147,37 @@ func (r *Runner) Download(ctx context.Context, rawURL, formatID string, cfg conf
 	var tracker *ProgressTracker
 	if progress != nil {
 		tracker = NewProgressTracker(progress)
-		if v, ok := extractCache.Load(rawURL); ok {
-			if c := v.(cachedInfo); time.Since(c.at) < extractCacheTTL {
-				if size := c.info.size(); size != nil {
+		if s := r.cache.lookup(keyFor(rawURL, cfg)); s != nil {
+			if info, e := decodeInfo(s.data); e == nil {
+				if size := info.size(); size != nil {
 					tracker.SetExpectedTotal(*size)
 				}
 			}
 		}
 	}
-	for _, extra := range attemptArgs(rawURL) {
+	key := keyFor(rawURL, cfg)
+	saved := r.replay(key)
+	attempts := attemptArgs(rawURL)
+	if saved != nil {
+		attempts = append([][]string{nil}, attempts...)
+	}
+	for _, extra := range attempts {
 		clearPartials(workDir)
 		args := downloadArgs(rawURL, cfg, selector, out, ffmpeg, formatID)
 		args = append(args, extra...)
-		args = append(args, "--", rawURL)
-		_, errText, err := r.runProgress(ctx, args, workDir, tracker)
+		args, input := sourceArgs(args, rawURL, saved)
+		_, errText, err := r.invoke(ctx, args, workDir, input, tracker)
 		if err == nil {
 			if _, statErr := largestMedia(workDir); statErr == nil {
 				runErr = nil
 				break
 			}
 			err = errs.UnsupportedFormat()
+		}
+		if saved != nil && ctx.Err() == nil {
+			r.cache.discard(key, saved)
+			saved = nil
+			continue
 		}
 		stderr, runErr = errText, err
 		if stopRetry(MapExtractorError(errText+"\n"+err.Error(), rawURL)) {
@@ -215,7 +210,7 @@ func (r *Runner) Download(ctx context.Context, rawURL, formatID string, cfg conf
 
 // WritePlayable merges a video into one fragmented MP4 and writes it to dst.
 // The player can start while bytes are still arriving.
-func (r *Runner) WritePlayable(ctx context.Context, pageURL string, dst io.Writer) error {
+func (r *Runner) WritePlayable(ctx context.Context, pageURL string, dst io.Writer, cfg config.Config) error {
 	if err := r.available(); err != nil {
 		return err
 	}
@@ -223,7 +218,29 @@ func (r *Runner) WritePlayable(ctx context.Context, pageURL string, dst io.Write
 	if ff == "" {
 		return errs.PlatformUnavailable("Playback is missing ffmpeg on this computer.")
 	}
-	urls, err := r.mediaURLs(ctx, pageURL)
+	key := keyFor(pageURL, cfg)
+	if saved := r.replay(key); saved != nil {
+		counter := &playWriter{dst: dst}
+		err := r.play(ctx, pageURL, ff, counter, saved)
+		if err == nil {
+			return nil
+		}
+		r.cache.discard(key, saved)
+		if counter.started || ctx.Err() != nil {
+			return err
+		}
+	}
+	return r.play(ctx, pageURL, ff, dst, nil)
+}
+
+type playWriter struct {
+	dst     io.Writer
+	started bool
+}
+
+func (w *playWriter) Write(p []byte) (int, error) { w.started = true; return w.dst.Write(p) }
+func (r *Runner) play(ctx context.Context, pageURL, ff string, dst io.Writer, saved *snapshot) error {
+	urls, err := r.mediaURLs(ctx, pageURL, saved)
 	if err != nil {
 		return err
 	}
@@ -252,7 +269,7 @@ func (r *Runner) WritePlayable(ctx context.Context, pageURL string, dst io.Write
 	return nil
 }
 
-func (r *Runner) mediaURLs(ctx context.Context, pageURL string) ([]string, error) {
+func (r *Runner) mediaURLs(ctx context.Context, pageURL string, saved *snapshot) ([]string, error) {
 	args := []string{
 		"-g",
 		"-f", bestFormat + "/b",
@@ -270,8 +287,8 @@ func (r *Runner) mediaURLs(ctx context.Context, pageURL string) ([]string, error
 	var runErr error
 	for _, extra := range attemptArgs(pageURL) {
 		cmdArgs := append(append([]string{}, args...), extra...)
-		cmdArgs = append(cmdArgs, "--", pageURL)
-		stdout, errText, err := r.run(ctx, cmdArgs, "")
+		cmdArgs, input := sourceArgs(cmdArgs, pageURL, saved)
+		stdout, errText, err := r.invoke(ctx, cmdArgs, "", input, nil)
 		if err == nil {
 			var urls []string
 			for _, line := range strings.Split(stdout, "\n") {
@@ -327,14 +344,37 @@ func (r *Runner) available() error {
 }
 
 func (r *Runner) run(ctx context.Context, args []string, dir string) (string, string, error) {
+	return r.invoke(ctx, args, dir, "", nil)
+}
+func sourceArgs(args []string, page string, s *snapshot) ([]string, string) {
+	if s != nil {
+		return append(args, "--load-info-json", "-"), s.data
+	}
+	return append(args, "--", page), ""
+}
+func (r *Runner) invoke(ctx context.Context, args []string, dir, input string, tracker *ProgressTracker) (string, string, error) {
+	if r.execute != nil {
+		return r.execute(ctx, args, dir, input, tracker)
+	}
 	if err := r.acquire(ctx); err != nil {
 		return "", "", errs.PlatformUnavailable("")
 	}
 	defer r.release()
+	if dir == "" && input == "" {
+		if p := r.slot.claim(args); p != nil {
+			if out, diagnostics, err, used := p.submit(ctx, args[len(args)-1]); used {
+				return out, diagnostics, err
+			}
+		}
+	}
 	cmd := exec.CommandContext(ctx, r.bin, args...)
 	hideWindow(cmd)
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	if dir != "" {
 		cmd.Dir = dir
+		return runProgress(cmd, tracker)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitedWriter{buf: &stdout, max: 32 << 20}
@@ -343,14 +383,7 @@ func (r *Runner) run(ctx context.Context, args []string, dir string) (string, st
 	return stdout.String(), stderr.String(), err
 }
 
-func (r *Runner) runProgress(ctx context.Context, args []string, dir string, progress *ProgressTracker) (string, string, error) {
-	if err := r.acquire(ctx); err != nil {
-		return "", "", errs.PlatformUnavailable("")
-	}
-	defer r.release()
-	cmd := exec.CommandContext(ctx, r.bin, args...)
-	hideWindow(cmd)
-	cmd.Dir = dir
+func runProgress(cmd *exec.Cmd, progress *ProgressTracker) (string, string, error) {
 	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
 		return "", "", err
@@ -498,9 +531,48 @@ func toolArgs(rawURL string) []string {
 	return args
 }
 
+// Some versions emit status lines even with --print. Only strip known
+// line prefixes before a single JSON object. Never cache status text or
+// choose between multiple documents.
+func shortPayload(stdout string) string {
+	text := strings.TrimSpace(stdout)
+	for strings.HasPrefix(text, "[youtube] ") || strings.HasPrefix(text, "[info] ") || strings.HasPrefix(text, "[jsc:deno] ") {
+		_, rest, ok := strings.Cut(text, "\n")
+		if !ok {
+			return ""
+		}
+		text = strings.TrimSpace(rest)
+	}
+	return text
+}
+
+// Validate and decode in one pass. Avoid copying the entire format array
+// into a RawMessage and then parsing it again.
+func decodeShortOutput(text string) (mediaInfo, bool) {
+	var result struct {
+		mediaInfo
+		ID string `json:"id"`
+	}
+	err := json.Unmarshal([]byte(text), &result)
+	return result.mediaInfo, err == nil && result.ID != "" && len(result.Formats) > 0
+}
+
+// Keep all stream records intact for --load-info-json and quality selection.
+// A single Short can otherwise serialize over 11 MB of unused caption URLs.
+const shortInfoTemplate = "%(.{id,title,extractor,extractor_key,_type,webpage_url,original_url," +
+	"webpage_url_basename,webpage_url_domain,display_id,thumbnail,thumbnails,duration,uploader,uploader_id," +
+	"creator,channel,channel_id,ext,width,height,filesize,filesize_approx,url,vcodec,acodec,protocol,tbr," +
+	"http_headers,formats,entries,is_live,live_status,was_live,availability,age_limit,timestamp,upload_date," +
+	"chapters,format_id,format,requested_formats,requested_downloads,language,epoch,_format_sort_fields})j"
+
 func extractArgs(rawURL string, cfg config.Config) []string {
+	output := []string{"--dump-single-json"}
+	if cfg.LocalEngine && hostMatches(hostOf(rawURL), "youtube.com") {
+		if u, err := url.Parse(rawURL); err == nil && strings.HasPrefix(u.Path, "/shorts/") {
+			output = []string{"--print", shortInfoTemplate}
+		}
+	}
 	args := []string{
-		"--dump-single-json",
 		"--no-playlist",
 		"--skip-download",
 		"--no-progress",
@@ -515,7 +587,7 @@ func extractArgs(rawURL string, cfg config.Config) []string {
 		"--max-filesize", strconv.FormatInt(cfg.MaxDownloadBytes, 10),
 		"--user-agent", browserUA,
 	}
-	return append(args, toolArgs(rawURL)...)
+	return append(append(output, args...), toolArgs(rawURL)...)
 }
 
 func downloadArgs(rawURL string, cfg config.Config, selector, out, ffmpeg, formatID string) []string {

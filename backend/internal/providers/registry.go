@@ -90,5 +90,5 @@ func (r *Registry) Prepare(ctx context.Context, rawURL, formatID, workDir string
 
 // WritePlayable streams one fragmented MP4 for the in-app player.
 func (r *Registry) WritePlayable(ctx context.Context, pageURL string, dst io.Writer) error {
-	return r.runner.WritePlayable(ctx, pageURL, dst)
+	return r.runner.WritePlayable(ctx, pageURL, dst, r.cfg)
 }
