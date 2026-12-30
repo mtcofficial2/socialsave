@@ -5,12 +5,7 @@ import 'package:social_save/shared/widgets/premium_glass.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
 
 class BrandHeader extends StatelessWidget {
-  const BrandHeader({
-    super.key,
-    this.showBack = false,
-    this.title,
-    this.onBack,
-  });
+  const BrandHeader({super.key, this.showBack = false, this.title, this.onBack});
 
   final bool showBack;
   final String? title;
@@ -34,10 +29,9 @@ class BrandHeader extends StatelessWidget {
                 title!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3),
               ),
             )
           else
@@ -51,13 +45,7 @@ class BrandHeader extends StatelessWidget {
 /// Frosted, detached surface: blur, low-opacity fill, hairline border and a
 /// soft shadow, so what is behind it shows through.
 class FloatingGlass extends StatelessWidget {
-  const FloatingGlass({
-    super.key,
-    required this.radius,
-    required this.child,
-    this.bare = false,
-    this.ghost = false,
-  });
+  const FloatingGlass({super.key, required this.radius, required this.child, this.bare = false, this.ghost = false});
 
   final double radius;
   final bool bare;
@@ -104,9 +92,7 @@ class StitchNavBar extends StatelessWidget {
     final dark = scheme.brightness == Brightness.dark;
     return Color.alphaBlend(
       scheme.primary.withValues(alpha: dark ? 0.08 : 0.13),
-      dark
-          ? Colors.white.withValues(alpha: 0.10)
-          : scheme.onSurface.withValues(alpha: 0.03),
+      dark ? Colors.white.withValues(alpha: 0.10) : scheme.onSurface.withValues(alpha: 0.03),
     );
   }
 
@@ -124,58 +110,109 @@ class StitchNavBar extends StatelessWidget {
     // system inset, instead of reaching down into the gesture area.
     final inset = MediaQuery.paddingOf(context).bottom;
     final scheme = Theme.of(context).colorScheme;
+    final size = MediaQuery.sizeOf(context);
+    if (size.width < 410 || size.height <= 350 || MediaQuery.textScalerOf(context).scale(12) > 14) {
+      final small = size.width < 264;
+      Widget tab(int i) {
+        final selected = i == index;
+        final count = i == 2
+            ? downloadBadge
+            : i == 4
+            ? moreBadge
+            : 0;
+        return Semantics(
+          selected: selected,
+          child: IconButton(
+            tooltip: _tabs[i].$3,
+            onPressed: () => onSelect(i),
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(48),
+              backgroundColor: selected ? scheme.primaryContainer : null,
+              foregroundColor: selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+            ),
+            icon: Badge(isLabelVisible: count > 0, child: Icon(selected ? _tabs[i].$2 : _tabs[i].$1)),
+          ),
+        );
+      }
+
+      return SafeArea(
+        top: false,
+        child: Material(
+          color: scheme.surface,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              if (!small)
+                for (var i = 0; i < _tabs.length; i++) tab(i)
+              else ...[
+                if (size.width >= 158) tab(0),
+                tab(2),
+                PopupMenuButton<int>(
+                  tooltip: 'All sections',
+                  icon: Badge(isLabelVisible: moreBadge > 0, child: const Icon(Icons.menu_rounded)),
+                  onSelected: onSelect,
+                  itemBuilder: (_) => [
+                    for (var i = 0; i < _tabs.length; i++) PopupMenuItem(value: i, child: Text(_tabs[i].$3)),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     // The pill has a fixed height, so its labels stop growing at 1.3x while
     // the rest of the app follows the system text size.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: Padding(
-      // 1.0.49: floating pill, 64 px tall, at least 20 px above the bottom edge.
-      padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, inset > 10 ? inset + 10 : 20),
-      child: FloatingGlass(
-        radius: 999,
-        ghost: true,
-        child: MediaQuery.removePadding(
-          context: context,
-          removeBottom: true,
-          child: SizedBox(
-            height: 64,
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final w = box.maxWidth / _tabs.length;
-                return Stack(
-                  children: [
-                    // Liquid-glass lens behind the active tab's icon and label.
-                    // Off: the same travel, with the flat oval fill.
-                    LiquidSlider(
-                      index: index.clamp(0, _tabs.length - 1).toInt(),
-                      count: _tabs.length,
-                      slotWidth: w,
-                      dark: scheme.brightness == Brightness.dark,
-                      glass: LiquidGlassScope.of(context),
-                      flatColor: ovalColor(scheme),
-                      navKey: true,
-                    ),
-                    Row(
-                      children: [
-                        for (var i = 0; i < _tabs.length; i++)
-                          _item(
-                            context,
-                            i,
-                            _tabs[i].$1,
-                            _tabs[i].$2,
-                            _tabs[i].$3,
-                            badge: i == 2 ? downloadBadge : (i == 4 ? moreBadge : 0),
-                            badgeNoun: i == 4 ? 'unread' : 'active',
-                          ),
-                      ],
-                    ),
-                  ],
-                );
-              },
+        // 1.0.49: floating pill, 64 px tall, at least 20 px above the bottom edge.
+        padding: EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, inset > 10 ? inset + 10 : 20),
+        child: FloatingGlass(
+          radius: 999,
+          ghost: true,
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: SizedBox(
+              height: 64,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final w = box.maxWidth / _tabs.length;
+                  return Stack(
+                    children: [
+                      // Liquid-glass lens behind the active tab's icon and label.
+                      // Off: the same travel, with the flat oval fill.
+                      LiquidSlider(
+                        index: index.clamp(0, _tabs.length - 1).toInt(),
+                        count: _tabs.length,
+                        slotWidth: w,
+                        dark: scheme.brightness == Brightness.dark,
+                        glass: LiquidGlassScope.of(context),
+                        flatColor: ovalColor(scheme),
+                        navKey: true,
+                      ),
+                      Row(
+                        children: [
+                          for (var i = 0; i < _tabs.length; i++)
+                            _item(
+                              context,
+                              i,
+                              _tabs[i].$1,
+                              _tabs[i].$2,
+                              _tabs[i].$3,
+                              badge: i == 2 ? downloadBadge : (i == 4 ? moreBadge : 0),
+                              badgeNoun: i == 4 ? 'unread' : 'active',
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -225,40 +262,24 @@ class StitchNavBar extends StatelessWidget {
                       children: [
                         AnimatedSwitcher(
                           duration: AppDurations.normal,
-                          child: Icon(
-                            selected ? selectedIcon : icon,
-                            key: ValueKey(selected),
-                            color: color,
-                            size: 24,
-                          ),
+                          child: Icon(selected ? selectedIcon : icon, key: ValueKey(selected), color: color, size: 24),
                         ),
                         if (badge > 0)
                           Positioned(
                             top: -6,
                             right: -10,
                             child: Container(
-                              constraints: const BoxConstraints(
-                                minWidth: 18,
-                                minHeight: 18,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
+                              constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: scheme.primary,
                                 borderRadius: AppRadii.pillAll,
-                                border: Border.all(
-                                  color: scheme.surface,
-                                  width: 2,
-                                ),
+                                border: Border.all(color: scheme.surface, width: 2),
                               ),
                               child: Text(
                                 badge > 9 ? '9+' : '$badge',
-                                style: context.tokens.badge.copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
+                                style: context.tokens.badge.copyWith(fontSize: 10, fontWeight: FontWeight.w800),
                               ),
                             ),
                           ),
@@ -273,10 +294,7 @@ class StitchNavBar extends StatelessWidget {
                       color: color,
                       height: 1.1,
                     ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(label, maxLines: 1, softWrap: false),
-                    ),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, softWrap: false)),
                   ),
                 ],
               ),
@@ -287,5 +305,3 @@ class StitchNavBar extends StatelessWidget {
     );
   }
 }
-
-

@@ -143,18 +143,6 @@ func (r *Runner) Download(ctx context.Context, rawURL, formatID string, cfg conf
 	out := filepath.ToSlash(filepath.Join(workDir, "%(title).80B.%(ext)s"))
 	var stderr string
 	var runErr error
-	// One tracker for every attempt so the bar never goes backwards.
-	var tracker *ProgressTracker
-	if progress != nil {
-		tracker = NewProgressTracker(progress)
-		if s := r.cache.lookup(keyFor(rawURL, cfg)); s != nil {
-			if info, e := decodeInfo(s.data); e == nil {
-				if size := info.size(); size != nil {
-					tracker.SetExpectedTotal(*size)
-				}
-			}
-		}
-	}
 	key := keyFor(rawURL, cfg)
 	saved := r.replay(key)
 	attempts := attemptArgs(rawURL)
@@ -163,6 +151,11 @@ func (r *Runner) Download(ctx context.Context, rawURL, formatID string, cfg conf
 	}
 	for _, extra := range attempts {
 		clearPartials(workDir)
+		var tracker *ProgressTracker
+		if progress != nil {
+			tracker = NewProgressTracker(progress)
+			progress(Progress{Phase: "downloading", Unquantified: true})
+		}
 		args := downloadArgs(rawURL, cfg, selector, out, ffmpeg, formatID)
 		args = append(args, extra...)
 		args, input := sourceArgs(args, rawURL, saved)
@@ -598,6 +591,9 @@ func downloadArgs(rawURL string, cfg config.Config, selector, out, ffmpeg, forma
 		"--restrict-filenames",
 		"--newline",
 		"--progress",
+		"--print", "before_dl:SSPLAN|%(format_id)s|%(requested_formats.0.filesize)s|%(requested_formats.1.filesize)s|%(filesize)s",
+		"--no-simulate", "--no-quiet",
+		"--progress-template", "download:SSBYTES|%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.status)s",
 		"--retries", "3",
 		"--fragment-retries", "3",
 		"--socket-timeout", "25",

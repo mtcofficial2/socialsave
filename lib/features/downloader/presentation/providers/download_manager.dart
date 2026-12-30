@@ -41,8 +41,7 @@ import 'package:social_save/core/config/hosted_api.dart';
 import 'package:uuid/uuid.dart';
 import 'package:social_save/core/diagnostics/quiet_log.dart';
 
-final downloadManagerProvider =
-    NotifierProvider<DownloadManager, DownloadManagerState>(DownloadManager.new);
+final downloadManagerProvider = NotifierProvider<DownloadManager, DownloadManagerState>(DownloadManager.new);
 
 /// The app UI registers this. The round bubble answers first when it is showing.
 typedef InAppTiktokAsk = Future<bool> Function(String title);
@@ -145,30 +144,20 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     await _assertNetwork(settings);
     final saved = await _savedCopy(media.sourceUrl, format.quality, format.format);
     if (saved != null) {
-      throw AppException(
-        code: AppErrorCode.unknown,
-        message: ErrorMessages.alreadySaved,
-        cause: saved,
-      );
+      throw AppException(code: AppErrorCode.unknown, message: ErrorMessages.alreadySaved, cause: saved);
     }
 
     // The browser asks no storage permission; it saves to its Downloads.
-    final allowed = kIsWeb ||
-        await ref
-            .read(permissionServiceProvider)
-            .ensureDownloadPermissions(settings.downloadLocation);
+    final allowed =
+        kIsWeb || await ref.read(permissionServiceProvider).ensureDownloadPermissions(settings.downloadLocation);
     if (!allowed) {
-      throw const AppException(
-        code: AppErrorCode.permissionDenied,
-        message: ErrorMessages.permissionDenied,
-      );
+      throw const AppException(code: AppErrorCode.permissionDenied, message: ErrorMessages.permissionDenied);
     }
 
     if (!media.canDownload) {
       throw AppException(
         code: AppErrorCode.downloadNotPermitted,
-        message: media.downloadRestrictedReason ??
-            ErrorMessages.downloadNotPermitted,
+        message: media.downloadRestrictedReason ?? ErrorMessages.downloadNotPermitted,
       );
     }
 
@@ -180,14 +169,14 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     if (askExport && Plat.isAndroid && _videoFormat(format.id)) {
       unawaited(PhoneEngine.warmForTikTok());
     }
-    final tiktok = askExport &&
+    final tiktok =
+        askExport &&
         Plat.isAndroid &&
         _videoFormat(format.id) &&
         await (preferBubble ? _askTiktok(media.title) : _chooseTiktok(media.title));
-    final ticket = await ref.read(mediaRepositoryProvider).requestDownload(
-          url: media.sourceUrl,
-          formatId: tiktok ? '${format.id}+tt' : format.id,
-        );
+    final ticket = await ref
+        .read(mediaRepositoryProvider)
+        .requestDownload(url: media.sourceUrl, formatId: tiktok ? '${format.id}+tt' : format.id);
 
     final id = _uuid.v4();
     if (tiktok) _tiktokTasks.add(id);
@@ -216,14 +205,18 @@ class DownloadManager extends Notifier<DownloadManagerState> {
 
     File target;
     try {
-      target = await ref.read(downloadPathServiceProvider).createTargetFile(
+      target = await ref
+          .read(downloadPathServiceProvider)
+          .createTargetFile(
             title: media.title,
             format: format.format,
             quality: format.quality,
             location: settings.downloadLocation,
           );
     } catch (_) {
-      target = await ref.read(downloadPathServiceProvider).createTargetFile(
+      target = await ref
+          .read(downloadPathServiceProvider)
+          .createTargetFile(
             title: media.title,
             format: format.format,
             quality: format.quality,
@@ -255,7 +248,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
   Future<void> _noteQueued(String url) async {
     try {
       await ref.read(libraryCatalogProvider.notifier).removeLater(url);
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
     try {
       final records = await ref.read(downloadsRepositoryProvider).getAll();
       for (final record in records) {
@@ -264,7 +259,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         }
       }
       ref.invalidate(downloadsControllerProvider);
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<void> start(String id) async {
@@ -294,23 +291,17 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     _tokens[id] = token;
     _speeds[id] = _SpeedTracker();
 
-    var task = existing.copyWith(
-      status: DownloadStatus.running,
-      clearError: true,
-    );
+    var task = existing.copyWith(status: DownloadStatus.running, clearError: true);
     state = state.copyWithTask(task);
     PlainLog.note('Started saving "${existing.title}".');
 
     final downloader = ref.read(fileDownloaderProvider);
     try {
-      if (task.downloadUrl.isEmpty &&
-          (task.jobId ?? '').isEmpty &&
-          (task.directUrl ?? '').isEmpty) {
+      if (task.downloadUrl.isEmpty && (task.jobId ?? '').isEmpty && (task.directUrl ?? '').isEmpty) {
         // A retry of an on-phone save (or "Try with server"): prepare again.
-        final fresh = await ref.read(mediaRepositoryProvider).requestDownload(
-              url: task.sourceUrl,
-              formatId: _fid(task),
-            );
+        final fresh = await ref
+            .read(mediaRepositoryProvider)
+            .requestDownload(url: task.sourceUrl, formatId: _fid(task));
         task = task.copyWith(
           jobId: fresh.jobId ?? '',
           downloadUrl: fresh.isReady ? fresh.downloadUrl : '',
@@ -323,45 +314,37 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         final waited = await _waitLettingPhoneFallBack(task);
         final ready = waited.ticket;
         final latest = state.byId(task.id) ?? task;
-        // A phone-engine file is already on the device, so the bar finishes
-        // that copy. A server fallback is a normal download and starts again.
-        final engineDone = waited.fellBack ? null : latest.prepareFraction;
-        final localPrepare = !waited.fellBack &&
-            (kLocalEngine || ((latest.jobId ?? '').startsWith(PhoneEngine.jobPrefix)));
-        final serverPrepared = !waited.fellBack && !localPrepare && engineDone != null;
+        // A local copy is a separate operation with its own byte counter.
+        final copying = !waited.fellBack && (kLocalEngine || (latest.jobId ?? '').startsWith(PhoneEngine.jobPrefix));
         task = latest.copyWith(
           downloadUrl: ready.downloadUrl,
           jobId: waited.fellBack ? (ready.jobId ?? '') : (ready.jobId ?? latest.jobId),
           directUrl: ready.directUrl ?? latest.directUrl,
           requestHeaders: waited.fellBack ? (ready.requestHeaders ?? latest.requestHeaders) : latest.requestHeaders,
-          totalBytes: ready.filesize ?? latest.totalBytes,
-          clearPhase: engineDone == null,
-          phase: engineDone == null ? null : 'saving',
-          prepareFraction: engineDone == null
-              ? null
-              : (localPrepare ? 0.99 : (serverPrepared ? (engineDone < 0.9 ? 0.9 : engineDone) : 0.99)),
-          receivedBytes: engineDone == null ? (waited.fellBack ? 0 : null) : 0,
+          totalBytes: ready.filesize,
+          clearTotal: ready.filesize == null,
+          clearPhase: !copying,
+          phase: copying ? 'saving' : null,
+          clearPrepareFraction: true,
+          receivedBytes: 0,
           bytesPerSecond: 0,
         );
         state = state.copyWithTask(task);
       }
       if (task.downloadUrl.isEmpty && (task.directUrl == null || task.directUrl!.isEmpty)) {
-        throw const AppException(
-          code: AppErrorCode.serverError,
-          message: ErrorMessages.serverError,
-        );
+        throw const AppException(code: AppErrorCode.serverError, message: ErrorMessages.serverError);
       }
       Object? lastError;
       var downloaded = false;
       for (final url in _candidateUrls(task)) {
         final attempt = CancelToken();
-        unawaited(token.whenCancel.then((_) {
-          if (!attempt.isCancelled) attempt.cancel();
-        }));
+        unawaited(
+          token.whenCancel.then((_) {
+            if (!attempt.isCancelled) attempt.cancel();
+          }),
+        );
         var gotBytes = false;
-        final grace = HostedApi.matches(url)
-            ? const Duration(seconds: 90)
-            : const Duration(seconds: 25);
+        final grace = HostedApi.matches(url) ? const Duration(seconds: 90) : const Duration(seconds: 25);
         final watchdog = Timer(grace, () {
           if (!gotBytes && !attempt.isCancelled) {
             attempt.cancel('slow-start');
@@ -389,7 +372,8 @@ class DownloadManager extends Notifier<DownloadManagerState> {
               tracker.record(progress.received);
               final next = current.copyWith(
                 receivedBytes: progress.received,
-                totalBytes: progress.total ?? current.totalBytes,
+                totalBytes: progress.total,
+                clearTotal: progress.total == null,
                 bytesPerSecond: tracker.bytesPerSecond,
                 downloadUrl: url,
               );
@@ -425,17 +409,15 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         var needs = false;
         try {
           needs = await MediaStoreService().needsTiktokWork(savedPath);
-        } catch (e) { logQuiet('download_manager', e); }
+        } catch (e) {
+          logQuiet('download_manager', e);
+        }
         if (needs && !token.isCancelled) {
           // Only when the user chose "Yes, TikTok-ready" at Download.
           final yes = _tiktokTasks.contains(readyTask.id);
           if (token.isCancelled) return;
           if (yes) {
-            final working = readyTask.copyWith(
-              phase: 'shareable',
-              prepareFraction: 0.92,
-              bytesPerSecond: 0,
-            );
+            final working = readyTask.copyWith(phase: 'shareable', clearPrepareFraction: true, bytesPerSecond: 0);
             state = state.copyWithTask(working);
             await _signal(working);
             final closePrep = inAppPrepProgress?.call();
@@ -447,19 +429,19 @@ class DownloadManager extends Notifier<DownloadManagerState> {
                 if (current == null || current.status != DownloadStatus.running) return;
                 if (fraction < 0) {
                   if (current.prepareFraction != null) {
-                    state = state.copyWithTask(
-                      current.copyWith(phase: 'shareable', clearPrepareFraction: true),
-                    );
+                    state = state.copyWithTask(current.copyWith(phase: 'shareable', clearPrepareFraction: true));
                   }
                   return;
                 }
-                final mapped = 0.92 + 0.07 * fraction.clamp(0.0, 1.0);
-                if (mapped > (current.prepareFraction ?? 0)) {
+                final mapped = fraction.clamp(0.0, 0.99);
+                if (mapped != current.prepareFraction) {
                   final next = current.copyWith(phase: 'shareable', prepareFraction: mapped);
                   state = state.copyWithTask(next);
                   unawaited(_signal(next));
                 }
-              } catch (e) { logQuiet('download_manager', e); }
+              } catch (e) {
+                logQuiet('download_manager', e);
+              }
             });
             try {
               final ready = await MediaStoreService().makeUploadReady(savedPath);
@@ -467,7 +449,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
                 savedPath = ready;
                 readyTask = readyTask.copyWith(localPath: ready);
               }
-            } catch (e) { logQuiet('download_manager', e); }
+            } catch (e) {
+              logQuiet('download_manager', e);
+            }
             prepPoll.cancel();
             closePrep?.call();
           }
@@ -479,9 +463,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         bytesPerSecond: 0,
         clearPhase: true,
       );
-      await ref.read(downloadsRepositoryProvider).upsert(
-            DownloadRecord.fromTask(finished),
-          );
+      await ref.read(downloadsRepositoryProvider).upsert(DownloadRecord.fromTask(finished));
       // Recent downloads and the Library list read the history; refresh it.
       ref.invalidate(downloadsControllerProvider);
       state = state.copyWithTask(finished);
@@ -509,11 +491,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
             );
             final tree = ref.read(settingsControllerProvider).saveTreeUri;
             if (tree != null && tree.isNotEmpty) {
-              await PhoneBody.copyIntoFolder(
-                treeUri: tree,
-                path: publishPath,
-                name: p.basename(publishPath),
-              );
+              await PhoneBody.copyIntoFolder(treeUri: tree, path: publishPath, name: p.basename(publishPath));
             }
             final kept = (published != null && published.isNotEmpty && !published.startsWith('content:'))
                 ? published
@@ -525,21 +503,18 @@ class DownloadManager extends Notifier<DownloadManagerState> {
               if (latest != null) {
                 final updated = latest.copyWith(localPath: published);
                 state = state.copyWithTask(updated);
-                await ref.read(downloadsRepositoryProvider).upsert(
-                      DownloadRecord.fromTask(updated),
-                    );
+                await ref.read(downloadsRepositoryProvider).upsert(DownloadRecord.fromTask(updated));
               }
             }
             await _fileSaved(finished, kept);
-          } catch (e) { logQuiet('download_manager', e); }
+          } catch (e) {
+            logQuiet('download_manager', e);
+          }
         }());
       }
       final settings = ref.read(settingsControllerProvider);
       if (settings.notificationsEnabled) {
-        await ref.read(notificationServiceProvider).showDownloadComplete(
-              id: finished.id,
-              title: finished.title,
-            );
+        await ref.read(notificationServiceProvider).showDownloadComplete(id: finished.id, title: finished.title);
       }
     } on DioException catch (error) {
       if (token.isCancelled) {
@@ -562,11 +537,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     final token = CancelToken();
     _tokens[id] = token;
     _speeds[id] = _SpeedTracker();
-    var task = existing.copyWith(
-      status: DownloadStatus.running,
-      receivedBytes: 0,
-      clearError: true,
-    );
+    var task = existing.copyWith(status: DownloadStatus.running, receivedBytes: 0, clearError: true);
     state = state.copyWithTask(task);
     try {
       if (task.downloadUrl.isEmpty) {
@@ -582,10 +553,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       }
       final urls = _candidateUrls(task).toList();
       if (urls.isEmpty) {
-        throw const AppException(
-          code: AppErrorCode.serverError,
-          message: ErrorMessages.serverError,
-        );
+        throw const AppException(code: AppErrorCode.serverError, message: ErrorMessages.serverError);
       }
       final result = await webFetchAndSave(
         urls: urls,
@@ -600,7 +568,8 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           state = state.copyWithTask(
             current.copyWith(
               receivedBytes: received,
-              totalBytes: total ?? current.totalBytes,
+              totalBytes: total,
+              clearTotal: total == null,
               bytesPerSecond: tracker.bytesPerSecond,
             ),
           );
@@ -612,8 +581,8 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       final note = !result.fetched
           ? 'Your browser is downloading this video. Check its Downloads.'
           : (result.stored
-              ? null
-              : 'Saved to your Downloads. This browser had no room to keep a copy for the Library.');
+                ? null
+                : 'Saved to your Downloads. This browser had no room to keep a copy for the Library.');
       final finished = completed.copyWith(
         status: DownloadStatus.completed,
         localPath: result.url,
@@ -622,9 +591,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         errorMessage: note,
         clearError: note == null,
       );
-      await ref.read(downloadsRepositoryProvider).upsert(
-            DownloadRecord.fromTask(finished),
-          );
+      await ref.read(downloadsRepositoryProvider).upsert(DownloadRecord.fromTask(finished));
       // Recent downloads and the Library list read the history; refresh it.
       ref.invalidate(downloadsControllerProvider);
       state = state.copyWithTask(finished);
@@ -632,10 +599,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       await _persist();
     } catch (error) {
       if (token.isCancelled) return;
-      await _fail(
-        id,
-        error is AppException ? error : _errorMapper.fromObject(error),
-      );
+      await _fail(id, error is AppException ? error : _errorMapper.fromObject(error));
     } finally {
       _tokens.remove(id);
     }
@@ -643,20 +607,13 @@ class DownloadManager extends Notifier<DownloadManagerState> {
 
   /// Web: waits for the server's prepared file. When the job is gone or
   /// failed (or this is a retry), asks the server to prepare it again once.
-  Future<DownloadTicket> _webReadyTicket(
-    DownloadTask task,
-    bool Function() cancelled,
-  ) async {
+  Future<DownloadTicket> _webReadyTicket(DownloadTask task, bool Function() cancelled) async {
     final jobId = task.jobId ?? '';
     Object? firstError;
     if (jobId.isNotEmpty) {
       try {
         return await _waitIfNeeded(
-          DownloadTicket(
-            downloadUrl: '',
-            jobId: jobId,
-            state: DownloadJobState.processing,
-          ),
+          DownloadTicket(downloadUrl: '', jobId: jobId, state: DownloadJobState.processing),
           taskId: task.id,
         );
       } catch (error) {
@@ -674,10 +631,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     if (cancelled()) {
       throw firstError ?? const AppException(code: AppErrorCode.unknown, message: 'Download cancelled.');
     }
-    final fresh = await ref.read(mediaRepositoryProvider).requestDownload(
-          url: task.sourceUrl,
-          formatId: _fid(task),
-        );
+    final fresh = await ref.read(mediaRepositoryProvider).requestDownload(url: task.sourceUrl, formatId: _fid(task));
     final current = state.byId(task.id);
     if (current != null && fresh.jobId != null) {
       state = state.copyWithTask(current.copyWith(jobId: fresh.jobId));
@@ -698,18 +652,15 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       if (error.code == AppErrorCode.downloadInterrupted) {
         return const AppException(
           code: AppErrorCode.timeout,
-          message:
-              'The download did not start in time. Check the link and try again.',
+          message: 'The download did not start in time. Check the link and try again.',
         );
       }
       return error;
     }
-    if (error is DioException &&
-        (CancelToken.isCancel(error) || error.type == DioExceptionType.cancel)) {
+    if (error is DioException && (CancelToken.isCancel(error) || error.type == DioExceptionType.cancel)) {
       return const AppException(
         code: AppErrorCode.timeout,
-        message:
-            'The download did not start in time. Check the link and try again.',
+        message: 'The download did not start in time. Check the link and try again.',
       );
     }
     return _errorMapper.fromObject(error ?? 'Download failed.');
@@ -734,10 +685,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     if (uri.scheme != 'http' && uri.scheme != 'https') return false;
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return false;
-    if (HostedApi.matches(host) ||
-        host == 'localhost' ||
-        host == '127.0.0.1' ||
-        host.endsWith('.localhost')) {
+    if (HostedApi.matches(host) || host == 'localhost' || host == '127.0.0.1' || host.endsWith('.localhost')) {
       return false;
     }
     return true;
@@ -773,16 +721,14 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     _tokens[id]?.cancel('cancelled');
     try {
       await MediaStoreService().cancelUploadPrep();
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
     if (deletePartial) {
       await _deletePartial(task.localPath);
     }
     state = state.copyWithTask(
-      task.copyWith(
-        status: DownloadStatus.cancelled,
-        bytesPerSecond: 0,
-        errorMessage: 'Download cancelled.',
-      ),
+      task.copyWith(status: DownloadStatus.cancelled, bytesPerSecond: 0, errorMessage: 'Download cancelled.'),
     );
     await _persist();
     await _signalActive();
@@ -794,8 +740,10 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       return;
     }
     final why = (task.errorMessage ?? '').toLowerCase();
-    final ticketDead = why.contains('expired') || why.contains('403') || why.contains('404') || why.contains('not found');
-    final reusable = !kIsWeb &&
+    final ticketDead =
+        why.contains('expired') || why.contains('403') || why.contains('404') || why.contains('not found');
+    final reusable =
+        !kIsWeb &&
         !ticketDead &&
         task.downloadUrl.isNotEmpty &&
         task.localPath != null &&
@@ -820,11 +768,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
   /// Waits for the on-device ticket. Phone and Windows engines do not fall
   /// back to the hosted Render API.
   Future<({DownloadTicket ticket, bool fellBack})> _waitLettingPhoneFallBack(DownloadTask task) async {
-    final first = DownloadTicket(
-      downloadUrl: '',
-      jobId: task.jobId,
-      state: DownloadJobState.processing,
-    );
+    final first = DownloadTicket(downloadUrl: '', jobId: task.jobId, state: DownloadJobState.processing);
     return (ticket: await _waitIfNeeded(first, taskId: task.id), fellBack: false);
   }
 
@@ -836,10 +780,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     }
     if (ticket.isReady || ticket.jobId == null) {
       if (!ticket.isReady) {
-        throw const AppException(
-          code: AppErrorCode.serverError,
-          message: ErrorMessages.serverError,
-        );
+        throw const AppException(code: AppErrorCode.serverError, message: ErrorMessages.serverError);
       }
       return ticket;
     }
@@ -855,8 +796,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         }
       }
       final status = await repository.getJobStatus(ticket.jobId!);
-      if (status.state == DownloadJobState.ready &&
-          (status.downloadUrl ?? '').isNotEmpty) {
+      if (status.state == DownloadJobState.ready && (status.downloadUrl ?? '').isNotEmpty) {
         return DownloadTicket(
           downloadUrl: status.downloadUrl!,
           jobId: status.id,
@@ -866,17 +806,11 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         );
       }
       if (status.state == DownloadJobState.failed) {
-        throw AppException(
-          code: AppErrorCode.serverError,
-          message: status.errorMessage ?? ErrorMessages.serverError,
-        );
+        throw AppException(code: AppErrorCode.serverError, message: status.errorMessage ?? ErrorMessages.serverError);
       }
       lastProgress = _applyJobProgress(taskId, status, lastProgress);
     }
-    throw const AppException(
-      code: AppErrorCode.timeout,
-      message: ErrorMessages.timeout,
-    );
+    throw const AppException(code: AppErrorCode.timeout, message: ErrorMessages.timeout);
   }
 
   /// Desktop engine: the "prepare" step is the whole YouTube download and
@@ -910,15 +844,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         );
       }
       if (status.state == DownloadJobState.failed) {
-        throw AppException(
-          code: AppErrorCode.serverError,
-          message: status.errorMessage ?? ErrorMessages.serverError,
-        );
+        throw AppException(code: AppErrorCode.serverError, message: status.errorMessage ?? ErrorMessages.serverError);
       }
-      // 1.0.38: one smooth bar. The engine folds the video, the audio and
-      // the merge into one 0..0.99 value, with real bytes and speed. Before,
-      // the bar only moved when the size was known in advance (often not, for
-      // TikTok and merged YouTube), then jumped to 100% at the end.
+      // The high-water mark is only for stall detection.
       final progress = (status.progress ?? 0).clamp(0.0, 0.99).toDouble();
       final received = status.downloadedBytes ?? 0;
       if (progress > lastProgress + 0.0005 || received > lastReceived) {
@@ -941,18 +869,15 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     final task = taskId == null ? null : state.byId(taskId);
     if (task == null || task.status != DownloadStatus.running) return held;
     final received = status.downloadedBytes ?? 0;
-    final known = task.totalBytes ?? task.format.filesize ?? status.filesize;
-    final engineTotal = status.totalBytes ?? 0;
-    final total = engineTotal > 0 ? engineTotal : known;
-    final bytes = received > 0
-        ? received
-        : (total != null && total > 0 ? (held * total).round() : task.receivedBytes);
+    final total = status.totalBytes ?? 0;
     final next = task.copyWith(
       phase: status.phase == 'merging' ? 'merging' : 'preparing',
-      prepareFraction: held,
-      receivedBytes: bytes,
-      totalBytes: (total != null && total > 0) ? total : null,
-      bytesPerSecond: status.phase == 'merging' ? 0 : (status.speed ?? task.bytesPerSecond),
+      prepareFraction: total > 0 ? (received / total).clamp(0.0, .99) : null,
+      clearPrepareFraction: total <= 0,
+      receivedBytes: received,
+      totalBytes: total,
+      clearTotal: total <= 0,
+      bytesPerSecond: status.phase == 'merging' ? 0 : (status.speed ?? 0),
     );
     if (next != task) {
       state = state.copyWithTask(next);
@@ -967,11 +892,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       if (task == null || task.status == DownloadStatus.completed) {
         return;
       }
-      final failed = task.copyWith(
-        status: DownloadStatus.failed,
-        bytesPerSecond: 0,
-        errorMessage: error.message,
-      );
+      final failed = task.copyWith(status: DownloadStatus.failed, bytesPerSecond: 0, errorMessage: error.message);
       state = state.copyWithTask(failed);
       final why = error.message.trim();
       PlainLog.note(why.isEmpty ? 'A download did not finish.' : 'A download did not finish. $why');
@@ -980,24 +901,20 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         unawaited(PhoneBody.vibrate(saved: false));
       }
       if (settings.notificationsEnabled) {
-        await ref.read(notificationServiceProvider).showDownloadFailed(
-              id: failed.id,
-              title: failed.title,
-            );
+        await ref.read(notificationServiceProvider).showDownloadFailed(id: failed.id, title: failed.title);
       }
       await _persist();
       await _signalActive();
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<void> _assertNetwork(AppSettings settings) async {
     final connectivity = ref.read(connectivityServiceProvider);
     final access = await connectivity.current();
     if (access == NetworkAccess.offline) {
-      throw const AppException(
-        code: AppErrorCode.networkUnavailable,
-        message: ErrorMessages.networkUnavailable,
-      );
+      throw const AppException(code: AppErrorCode.networkUnavailable, message: ErrorMessages.networkUnavailable);
     }
   }
 
@@ -1025,11 +942,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
   Future<void> _holdForPower(DownloadTask task, String reason) async {
     _powerHolds.add(task.id);
     _tokens[task.id]?.cancel('power');
-    final waiting = task.copyWith(
-      status: DownloadStatus.waitingPower,
-      bytesPerSecond: 0,
-      errorMessage: reason,
-    );
+    final waiting = task.copyWith(status: DownloadStatus.waitingPower, bytesPerSecond: 0, errorMessage: reason);
     state = state.copyWithTask(waiting);
     await _persist();
     await _signal(waiting);
@@ -1072,10 +985,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     await _wifiWaits.remove(id)?.cancel();
     _wifiWaits[id] = ref.read(connectivityServiceProvider).onChange.listen((access) {
       final settings = ref.read(settingsControllerProvider);
-      final allowed = ref.read(connectivityServiceProvider).canDownload(
-            access: access,
-            wifiOnly: settings.wifiOnly,
-          );
+      final allowed = ref.read(connectivityServiceProvider).canDownload(access: access, wifiOnly: settings.wifiOnly);
       final task = state.byId(id);
       if (allowed && task != null && task.status == DownloadStatus.waitingWifi) {
         unawaited(start(id));
@@ -1112,11 +1022,15 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           await catalog.addToCollection(author, key);
         }
       }
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
     if (task.platform == SocialPlatform.youtube || task.platform == SocialPlatform.tiktok) {
       try {
         await PhoneEngine.saveCaptions(url: task.sourceUrl, beside: path);
-      } catch (e) { logQuiet('download_manager', e); }
+      } catch (e) {
+        logQuiet('download_manager', e);
+      }
     }
   }
 
@@ -1131,12 +1045,11 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           return bDate.compareTo(aDate);
         });
       final keep = [...active, ...failed.take(40)];
-      await prefs.setString(
-        'socialsave_active_downloads',
-        jsonEncode(keep.map((task) => task.toJson()).toList()),
-      );
+      await prefs.setString('socialsave_active_downloads', jsonEncode(keep.map((task) => task.toJson()).toList()));
       await prefs.setBool('socialsave_resume_pending', active.isNotEmpty);
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<void> _restore() async {
@@ -1173,7 +1086,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
           unawaited(start(resumed.id));
         }
       }
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<void> _signal(DownloadTask task) async {
@@ -1186,22 +1101,22 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     _lastSignal = now;
     final settings = ref.read(settingsControllerProvider);
     if (!settings.notificationsEnabled) return;
-    final progress = (task.progress * 100).round().clamp(0, 100);
+    final progress = task.percent ?? -1;
     final text = task.status == DownloadStatus.waitingWifi
         ? 'Waiting for Wi-Fi'
         : task.status == DownloadStatus.waitingPower
-            ? (task.errorMessage ?? 'Waiting for the phone')
-            : task.status == DownloadStatus.paused
-                ? 'Paused'
-                : task.phase == 'askTiktok'
-                    ? 'Make this one work on TikTok?'
-                    : task.phase == 'shareable'
-                    ? 'Making a file TikTok can open…'
-                    : task.phase == 'merging'
-                    ? 'Merging video and sound…'
-                    : task.bytesPerSecond <= 0
-                    ? 'Starting'
-                    : '${(task.bytesPerSecond / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+        ? (task.errorMessage ?? 'Waiting for the phone')
+        : task.status == DownloadStatus.paused
+        ? 'Paused'
+        : task.phase == 'askTiktok'
+        ? 'Make this one work on TikTok?'
+        : task.phase == 'shareable'
+        ? 'Making a file TikTok can open…'
+        : task.phase == 'merging'
+        ? 'Merging video and sound…'
+        : task.phase == 'saving' || task.bytesPerSecond <= 0
+        ? task.stageLabel
+        : '${(task.bytesPerSecond / (1024 * 1024)).toStringAsFixed(1)} MB/s';
     try {
       await MediaEvents.channel.invokeMethod<void>('keepAlive', {
         'id': task.id,
@@ -1210,7 +1125,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
         'progress': progress,
         'paused': task.status != DownloadStatus.running,
       });
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<void> _signalActive() async {
@@ -1235,7 +1152,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
   Future<void> _stopSignal() async {
     try {
       await MediaEvents.channel.invokeMethod<void>('stopKeepAlive');
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
   }
 
   Future<int> _existingBytes(String? path) async {
@@ -1253,7 +1172,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     try {
       final onBubble = await MediaStoreService().askTiktokOnBubble(title);
       if (onBubble != null) return onBubble;
-    } catch (e) { logQuiet('download_manager', e); }
+    } catch (e) {
+      logQuiet('download_manager', e);
+    }
     final ask = inAppTiktokAsk;
     if (ask == null) return false;
     try {
@@ -1263,8 +1184,7 @@ class DownloadManager extends Notifier<DownloadManagerState> {
     }
   }
 
-  String _fid(DownloadTask task) =>
-      _tiktokTasks.contains(task.id) ? '${task.format.id}+tt' : task.format.id;
+  String _fid(DownloadTask task) => _tiktokTasks.contains(task.id) ? '${task.format.id}+tt' : task.format.id;
 
   bool _videoFormat(String id) => !id.startsWith('audio') && id != 'preview';
 
@@ -1274,7 +1194,9 @@ class DownloadManager extends Notifier<DownloadManagerState> {
       try {
         final pick = await ask(title);
         if (pick != null) return pick;
-      } catch (e) { logQuiet('download_manager', e); }
+      } catch (e) {
+        logQuiet('download_manager', e);
+      }
     }
     // App not on screen (share sheet, bubble): ask on the bubble.
     return _askTiktok(title);
@@ -1317,8 +1239,7 @@ class _SpeedTracker {
     }
     final deltaBytes = received - _lastBytes;
     final inst = deltaBytes / (elapsed.inMilliseconds / 1000);
-    bytesPerSecond =
-        bytesPerSecond == 0 ? inst : bytesPerSecond * 0.7 + inst * 0.3;
+    bytesPerSecond = bytesPerSecond == 0 ? inst : bytesPerSecond * 0.7 + inst * 0.3;
     _lastTick = now;
     _lastBytes = received;
   }

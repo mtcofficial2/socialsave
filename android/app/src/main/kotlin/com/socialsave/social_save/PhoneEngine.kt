@@ -40,7 +40,6 @@ object PhoneEngine {
 
     private class Job(val id: String, val dir: File) {
         @Volatile var state = "processing"
-        @Volatile var progress = 0.0
         @Volatile var eta = -1L
         val tracker = EngineProgress()
         @Volatile var path: String? = null
@@ -101,10 +100,8 @@ object PhoneEngine {
                 "job" -> {
                     val job = jobs[call.argument<String>("id") ?: ""]
                     result.success(job?.let {
-                        mapOf("state" to it.state, "progress" to it.progress, "eta" to it.eta,
-                            "path" to it.path, "error" to it.error,
-                            "downloaded_bytes" to it.tracker.downloaded, "total_bytes" to it.tracker.total,
-                            "speed" to it.tracker.speed, "phase" to it.tracker.phase)
+                        it.tracker.snapshot() + mapOf("state" to it.state, "eta" to it.eta,
+                            "path" to it.path, "error" to it.error)
                     })
                 }
                 "cancel" -> {
@@ -692,7 +689,6 @@ object PhoneEngine {
                     ?.maxByOrNull { it.length() }
                     ?: throw IllegalStateException("The engine finished but no file was saved.")
                 job.path = file.absolutePath
-                job.progress = 1.0
                 job.state = "ready"
             } catch (e: YoutubeDL.CanceledException) {
                 job.state = "cancelled"
@@ -714,6 +710,10 @@ object PhoneEngine {
                     .addOption("--ignore-config")
                     .addOption("--newline")
                     .addOption("--progress")
+                    .addOption("--print", "before_dl:SSPLAN|%(format_id)s|%(requested_formats.0.filesize)s|%(requested_formats.1.filesize)s|%(filesize)s")
+                    .addOption("--no-simulate")
+                    .addOption("--no-quiet")
+                    .addOption("--progress-template", "download:SSBYTES|%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.status)s")
                     .addOption("--no-part")
                     .addOption("--retries", 3)
                     .addOption("--fragment-retries", 3)
@@ -744,10 +744,10 @@ object PhoneEngine {
                         .addOption("--remux-video", "mp4")
                         .addOption("--postprocessor-args", "ffmpeg:-movflags +faststart")
                 }
+                job.tracker.reset()
                 YoutubeDL.execute(request, job.id) { _, eta, line ->
-                    // One smooth value over the video, the audio and the merge.
+                    // Combine measured stream bytes and track postprocessing separately.
                     job.tracker.line(line)
-                    job.progress = maxOf(job.progress, job.tracker.value)
                     job.eta = eta
                 }
     }

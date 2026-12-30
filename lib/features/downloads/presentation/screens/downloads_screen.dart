@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/transfer_meter.dart';
 import 'package:social_save/web/web_library.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Process;
@@ -47,17 +48,23 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     ref.watch(downloadManagerProvider.select(_downloadQueueKey));
     final tasks = ref.read(downloadManagerProvider).tasks.values.toList();
     final active = tasks.where((task) => task.status.isActive).toList();
-    final waiting = tasks.where((task) =>
-        task.status == DownloadStatus.queued ||
-        task.status == DownloadStatus.waitingWifi ||
-        task.status == DownloadStatus.waitingPower ||
-        task.status == DownloadStatus.paused).toList();
+    final waiting = tasks
+        .where(
+          (task) =>
+              task.status == DownloadStatus.queued ||
+              task.status == DownloadStatus.waitingWifi ||
+              task.status == DownloadStatus.waitingPower ||
+              task.status == DownloadStatus.paused,
+        )
+        .toList();
     final failed = tasks.where((task) => task.status == DownloadStatus.failed).toList();
 
     return Scaffold(
-      body: SafeArea(bottom: false, 
+      body: SafeArea(
+        bottom: false,
         child: history.when(
-          loading: () => SafeArea(bottom: false, 
+          loading: () => SafeArea(
+            bottom: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -80,15 +87,19 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             final q = _query.toLowerCase();
             var filtered = records.where((item) {
               if (q.isEmpty) return true;
-              return item.title.toLowerCase().contains(q) ||
-                  item.platform.displayName.toLowerCase().contains(q);
+              return item.title.toLowerCase().contains(q) || item.platform.displayName.toLowerCase().contains(q);
             }).toList();
-            if (_filter == 'Completed') {
+            if (_filter == 'In Progress') {
+              filtered = const [];
+            } else if (_filter == 'Completed') {
               filtered = filtered.where((item) => item.status == DownloadStatus.completed).toList();
             } else if (_filter == 'Audio') {
               filtered = filtered
-                  .where((item) => (item.format ?? '').toLowerCase().contains('m4a') ||
-                      (item.quality ?? '').toLowerCase().contains('audio'))
+                  .where(
+                    (item) =>
+                        (item.format ?? '').toLowerCase().contains('m4a') ||
+                        (item.quality ?? '').toLowerCase().contains('audio'),
+                  )
                   .toList();
             } else if (_filter == 'Failed' || _filter == 'Waiting') {
               filtered = const [];
@@ -96,141 +107,165 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             final showActive = _filter == 'All' || _filter == 'In Progress';
             final showWaiting = _filter == 'Waiting';
             final showFailed = _filter == 'All' || _filter == 'Failed';
-            final queue = showWaiting ? waiting : (showActive ? active : const <DownloadTask>[]);
-            final problems = showFailed ? failed : const <DownloadTask>[];
+            bool matches(DownloadTask task) =>
+                q.isEmpty ||
+                task.title.toLowerCase().contains(q) ||
+                task.platform.displayName.toLowerCase().contains(q);
+            final queue = (showWaiting ? waiting : (showActive ? active : const <DownloadTask>[]))
+                .where(matches)
+                .toList();
+            final problems = showFailed ? failed.where(matches).toList() : const <DownloadTask>[];
             final empty = filtered.isEmpty && queue.isEmpty && problems.isEmpty;
 
-            return Column(
-              children: [
-                const _DownloadsHeading(),
-                Padding(
-                  padding: pagePadding(context, bottom: 8),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final search = TextField(
-                        onChanged: (value) => setState(() => _query = value),
-                        decoration: const InputDecoration(
-                          hintText: 'Search downloads',
-                          prefixIcon: Icon(Icons.search_rounded),
-                          isDense: true,
+            return CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      const _DownloadsHeading(),
+                      Padding(
+                        padding: pagePadding(context, bottom: 8),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final search = TextField(
+                              onChanged: (value) => setState(() => _query = value),
+                              decoration: const InputDecoration(
+                                hintText: 'Search downloads',
+                                prefixIcon: Icon(Icons.search_rounded),
+                                isDense: true,
+                              ),
+                            );
+                            final filters = SizedBox(
+                              height: 48,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                children: [
+                                  _FilterChip(
+                                    label: 'All',
+                                    count: '${records.length + active.length}',
+                                    selected: _filter == 'All',
+                                    onTap: () => setState(() => _filter = 'All'),
+                                  ),
+                                  _FilterChip(
+                                    label: 'In Progress',
+                                    count: '${active.length}',
+                                    highlightCount: true,
+                                    selected: _filter == 'In Progress',
+                                    onTap: () => setState(() => _filter = 'In Progress'),
+                                  ),
+                                  _FilterChip(
+                                    label: 'Completed',
+                                    count: '${records.where((item) => item.status == DownloadStatus.completed).length}',
+                                    selected: _filter == 'Completed',
+                                    onTap: () => setState(() => _filter = 'Completed'),
+                                  ),
+                                  _FilterChip(
+                                    label: 'Waiting',
+                                    count: '${waiting.length}',
+                                    selected: _filter == 'Waiting',
+                                    onTap: () => setState(() => _filter = 'Waiting'),
+                                  ),
+                                  _FilterChip(
+                                    label: 'Failed',
+                                    count: '${failed.length}',
+                                    highlightCount: failed.isNotEmpty,
+                                    selected: _filter == 'Failed',
+                                    onTap: () => setState(() => _filter = 'Failed'),
+                                  ),
+                                  _FilterChip(
+                                    label: 'Audio',
+                                    selected: _filter == 'Audio',
+                                    onTap: () => setState(() => _filter = 'Audio'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (constraints.maxWidth < 720) {
+                              return Column(
+                                children: [
+                                  search,
+                                  const SizedBox(height: AppSpacing.sm),
+                                  filters,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: filters),
+                                const SizedBox(width: AppSpacing.lg),
+                                SizedBox(width: 320, child: search),
+                              ],
+                            );
+                          },
                         ),
-                      );
-                      final filters = SizedBox(
-                        height: 48,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            _FilterChip(
-                              label: 'All',
-                              count: '${records.length + active.length}',
-                              selected: _filter == 'All',
-                              onTap: () => setState(() => _filter = 'All'),
-                            ),
-                            _FilterChip(
-                              label: 'In Progress',
-                              count: '${active.length}',
-                              highlightCount: true,
-                              selected: _filter == 'In Progress',
-                              onTap: () => setState(() => _filter = 'In Progress'),
-                            ),
-                            _FilterChip(
-                              label: 'Completed',
-                              count: '${records.where((item) => item.status == DownloadStatus.completed).length}',
-                              selected: _filter == 'Completed',
-                              onTap: () => setState(() => _filter = 'Completed'),
-                            ),
-                            _FilterChip(
-                              label: 'Waiting',
-                              count: '${waiting.length}',
-                              selected: _filter == 'Waiting',
-                              onTap: () => setState(() => _filter = 'Waiting'),
-                            ),
-                            _FilterChip(
-                              label: 'Failed',
-                              count: '${failed.length}',
-                              highlightCount: failed.isNotEmpty,
-                              selected: _filter == 'Failed',
-                              onTap: () => setState(() => _filter = 'Failed'),
-                            ),
-                            _FilterChip(
-                              label: 'Audio',
-                              selected: _filter == 'Audio',
-                              onTap: () => setState(() => _filter = 'Audio'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (constraints.maxWidth < 720) {
-                        return Column(
-                          children: [
-                            search,
-                            const SizedBox(height: AppSpacing.sm),
-                            filters,
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: filters),
-                          const SizedBox(width: AppSpacing.lg),
-                          SizedBox(width: 320, child: search),
-                        ],
-                      );
-                    },
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Expanded(
-                  child: empty
-                      ? EmptyState(
-                          icon: Icons.download_outlined,
-                          title: q.isNotEmpty || _filter != 'All' ? 'Nothing matches' : 'No downloads yet',
-                          message: q.isNotEmpty || _filter != 'All'
-                              ? 'Try another search or filter.'
-                              : 'Copy a public video link, then paste it on Home to save it here.',
-                          action: q.isNotEmpty || _filter != 'All'
-                              ? null
-                              : FilledButton.icon(
-                                  onPressed: () => context.go('/'),
-                                  icon: const Icon(Icons.add_link_rounded),
-                                  label: const Text('Paste a link'),
-                                ),
-                        )
-                      : ListView(
-                          padding: pagePadding(context, top: 8, bottom: 24 + MediaQuery.paddingOf(context).bottom),
-                          children: [
-                            if (queue.isNotEmpty)
-                              ...queue.map((task) => _ActiveQueueCard(taskId: task.id)),
-                            ...problems.map((task) => _FailedCard(task: task)),
-                            if (records.any((record) => record.id.startsWith(LibrarySync.idPrefix)))
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton.icon(
-                                  onPressed: () async {
-                                    final count = records.where((record) => record.id.startsWith(LibrarySync.idPrefix)).length;
-                                    final ok = await showDialog<bool>(
-                                      context: context,
-                                      builder: (context) => AlertDialog(
-                                        title: Text(count == 1 ? 'Cancel this suggestion?' : 'Cancel all $count suggestions?'),
-                                        content: const Text(
-                                          'These videos stay on the other device. They will not be suggested here again. Videos already saved on this device stay.',
-                                        ),
-                                        actions: [
-                                          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-                                          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cancel all')),
-                                        ],
+                if (empty)
+                  SliverToBoxAdapter(
+                    child: EmptyState(
+                      icon: Icons.download_outlined,
+                      title: q.isNotEmpty || _filter != 'All' ? 'Nothing matches' : 'No downloads yet',
+                      message: q.isNotEmpty || _filter != 'All'
+                          ? 'Try another search or filter.'
+                          : 'Copy a public video link, then paste it on Home to save it here.',
+                      action: q.isNotEmpty || _filter != 'All'
+                          ? null
+                          : FilledButton.icon(
+                              onPressed: () => context.go('/'),
+                              icon: const Icon(Icons.add_link_rounded),
+                              label: const Text('Paste a link'),
+                            ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: pagePadding(context, top: 8, bottom: 24 + MediaQuery.paddingOf(context).bottom),
+                    sliver: SliverList.list(
+                      children: [
+                        if (queue.isNotEmpty) ...queue.map((task) => _ActiveQueueCard(taskId: task.id)),
+                        ...problems.map((task) => _FailedCard(task: task)),
+                        if (records.any((record) => record.id.startsWith(LibrarySync.idPrefix)))
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () async {
+                                final count = records
+                                    .where((record) => record.id.startsWith(LibrarySync.idPrefix))
+                                    .length;
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (context) => AlertDialog(
+                                    title: Text(
+                                      count == 1 ? 'Cancel this suggestion?' : 'Cancel all $count suggestions?',
+                                    ),
+                                    content: const Text(
+                                      'These videos stay on the other device. They will not be suggested here again. Videos already saved on this device stay.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(context, false),
+                                        child: const Text('Keep'),
                                       ),
-                                    );
-                                    if (ok == true) await LibrarySync.dismissAll();
-                                  },
-                                  icon: const Icon(Icons.close_rounded),
-                                  label: const Text('Cancel all suggestions'),
-                                ),
-                              ),
-                            ...filtered.map((record) => _HistoryCard(record: record)),
-                          ],
-                        ),
-                ),
+                                      FilledButton(
+                                        onPressed: () => Navigator.pop(context, true),
+                                        child: const Text('Cancel all'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) await LibrarySync.dismissAll();
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                              label: const Text('Cancel all suggestions'),
+                            ),
+                          ),
+                        ...filtered.map((record) => _HistoryCard(record: record)),
+                      ],
+                    ),
+                  ),
               ],
             );
           },
@@ -319,8 +354,8 @@ class _FilterChip extends StatelessWidget {
                         color: highlightCount && !selected
                             ? scheme.onSecondaryContainer
                             : selected
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurfaceVariant,
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -355,153 +390,92 @@ class _ActiveQueueCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final task = ref.watch(downloadManagerProvider.select((state) => state.byId(taskId)));
     if (task == null) return const SizedBox.shrink();
-    final formatters = ref.watch(formattersProvider);
     final scheme = Theme.of(context).colorScheme;
-    final known = task.progressOrNull;
-    final pct = known == null ? null : (known * 100).round();
+    final manager = ref.read(downloadManagerProvider.notifier);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: GlassCard(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        VideoThumbnail(
-                          url: task.thumbnailUrl,
-                          height: 72,
-                          borderRadius: 12,
-                        ),
-                        ColoredBox(
-                          color: scheme.primary.withValues(alpha: 0.35),
-                          child: Center(
-                            child: Text(
-                              pct == null ? '…' : '$pct%',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final compact = box.maxWidth < 340;
+            final actions = Wrap(
+              children: [
+                if (task.status.canResume)
+                  IconButton(
+                    tooltip: 'Resume',
+                    onPressed: () => manager.resume(task.id),
+                    icon: const Icon(Icons.play_arrow_rounded),
                   ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              task.platform.displayName,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                                color: AppColors.readableBrand(
-                                  AppColors.platformColor(task.platform),
-                                  scheme,
+                if (task.status.canPause)
+                  IconButton(
+                    tooltip: 'Pause',
+                    onPressed: () => manager.pause(task.id),
+                    icon: const Icon(Icons.pause_rounded),
+                  ),
+                IconButton(
+                  tooltip: 'Cancel download',
+                  onPressed: () => manager.cancel(task.id),
+                  icon: Icon(Icons.close_rounded, color: scheme.error),
+                ),
+              ],
+            );
+            return Padding(
+              padding: EdgeInsets.all(compact ? 12 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => context.push('/progress/${task.id}'),
+                          child: Row(
+                            children: [
+                              if (!compact) ...[
+                                SizedBox(
+                                  width: 64,
+                                  child: VideoThumbnail(url: task.thumbnailUrl, height: 54, borderRadius: 12),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${task.platform.displayName}  ·  ${task.format.displayQuality}',
+                                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                        color: scheme.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      task.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              formatters.speed(task.bytesPerSecond),
-                              style: TextStyle(
-                                color: scheme.primary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          task.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
+                            ],
                           ),
                         ),
-                        Text(
-                          '${formatters.bytes(task.receivedBytes)} / ${formatters.bytes(task.totalBytes)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        Text(
-                          (task.errorMessage != null && task.errorMessage!.isNotEmpty)
-                              ? task.errorMessage!
-                              : task.status.label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    children: [
-                      if (task.status.canResume)
-                        IconButton(
-                          tooltip: 'Resume',
-                          onPressed: () => ref.read(downloadManagerProvider.notifier).resume(task.id),
-                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                        ),
-                      IconButton(
-                        tooltip: 'Pause',
-                        onPressed: task.status.canPause
-                            ? () => ref.read(downloadManagerProvider.notifier).pause(task.id)
-                            : null,
-                        icon: const Icon(Icons.pause, size: 18),
                       ),
-                      IconButton(
-                        tooltip: 'Cancel download',
-                        onPressed: () => ref.read(downloadManagerProvider.notifier).cancel(task.id),
-                        icon: Icon(Icons.close, size: 18, color: scheme.error),
-                      ),
+                      if (!compact) actions,
                     ],
                   ),
+                  const SizedBox(height: 14),
+                  TransferMeter(task: task),
+                  if (task.errorMessage?.isNotEmpty ?? false) Text(task.errorMessage!),
+                  if (compact) Align(alignment: Alignment.centerRight, child: actions),
                 ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: known == null
-                    ? LinearProgressIndicator(
-                        minHeight: 6,
-                        color: scheme.primary,
-                        backgroundColor: scheme.surfaceContainerHigh,
-                      )
-                    : TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: known),
-                        duration: const Duration(milliseconds: 450),
-                        curve: Curves.easeOut,
-                        builder: (context, value, _) => LinearProgressIndicator(
-                          value: value,
-                          minHeight: 6,
-                          color: scheme.primary,
-                          backgroundColor: scheme.surfaceContainerHigh,
-                        ),
-                      ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -527,7 +501,12 @@ class _FailedCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(task.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(
+                task.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: AppSpacing.xs),
               Text(why, style: TextStyle(color: scheme.error, height: 1.35)),
               const SizedBox(height: AppSpacing.sm),
@@ -552,8 +531,7 @@ class _HistoryCard extends ConsumerWidget {
 
   final DownloadRecord record;
 
-  bool get _onOtherDevice =>
-      record.id.startsWith('sync:') && record.sourceUrl.trim().isNotEmpty;
+  bool get _onOtherDevice => record.id.startsWith('sync:') && record.sourceUrl.trim().isNotEmpty;
 
   Future<void> _open(BuildContext context) {
     if (_onOtherDevice) return offerLink(record.sourceUrl);
@@ -575,7 +553,12 @@ class _HistoryCard extends ConsumerWidget {
         onSecondaryTapUp: (d) async {
           final v = await showMenu<String>(
             context: context,
-            position: RelativeRect.fromLTRB(d.globalPosition.dx, d.globalPosition.dy, d.globalPosition.dx, d.globalPosition.dy),
+            position: RelativeRect.fromLTRB(
+              d.globalPosition.dx,
+              d.globalPosition.dy,
+              d.globalPosition.dx,
+              d.globalPosition.dy,
+            ),
             items: [
               const PopupMenuItem(value: 'open', child: Text('Open')),
               if (hasFile && Plat.isWindows) const PopupMenuItem(value: 'folder', child: Text('Show in folder')),
@@ -612,11 +595,13 @@ class _HistoryCard extends ConsumerWidget {
             final controller = ref.read(downloadsControllerProvider.notifier);
             messenger.clearSnackBars();
             final closed = await messenger
-                .showSnackBar(SnackBar(
-                  content: Text('Deleting "${record.title}"'),
-                  duration: const Duration(seconds: 4),
-                  action: SnackBarAction(label: 'Undo', onPressed: () {}),
-                ))
+                .showSnackBar(
+                  SnackBar(
+                    content: Text('Deleting "${record.title}"'),
+                    duration: const Duration(seconds: 4),
+                    action: SnackBarAction(label: 'Undo', onPressed: () {}),
+                  ),
+                )
                 .closed;
             if (closed == SnackBarClosedReason.action) return false;
             await controller.delete(record.id, deleteFile: true);
@@ -635,7 +620,14 @@ class _HistoryCard extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(20)),
       alignment: align,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon), const SizedBox(width: AppSpacing.sm), Text(label)]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon),
+          const SizedBox(width: AppSpacing.sm),
+          Text(label),
+        ],
+      ),
     );
   }
 
@@ -698,11 +690,7 @@ class _HistoryCard extends ConsumerWidget {
                                   const SizedBox(width: 5),
                                   Text(
                                     record.platform.displayName,
-                                    style: TextStyle(
-                                      color: brand,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                    style: TextStyle(color: brand, fontSize: 12, fontWeight: FontWeight.w700),
                                   ),
                                 ],
                               ),
@@ -712,11 +700,7 @@ class _HistoryCard extends ConsumerWidget {
                             const SizedBox(width: 2),
                             Text(
                               record.status.label,
-                              style: TextStyle(
-                                color: saved,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: TextStyle(color: saved, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
@@ -768,7 +752,11 @@ class _HistoryCard extends ConsumerWidget {
                     _roundIcon(context, Icons.share_outlined, () => _handle(context, ref, 'share')),
                     const SizedBox(width: AppSpacing.sm),
                   ],
-                  _roundIcon(context, _onOtherDevice ? Icons.download_rounded : Icons.open_in_new, () => _handle(context, ref, 'open')),
+                  _roundIcon(
+                    context,
+                    _onOtherDevice ? Icons.download_rounded : Icons.open_in_new,
+                    () => _handle(context, ref, 'open'),
+                  ),
                 ],
               ),
             ],

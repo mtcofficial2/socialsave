@@ -32,7 +32,9 @@ class DesktopChrome extends InheritedWidget {
 /// Page title: larger on a desktop window, unchanged on a phone.
 TextStyle? pageTitleStyle(BuildContext context) {
   final text = Theme.of(context).textTheme;
-  final style = isDesktopShell(context) ? text.headlineSmall : text.titleLarge;
+  final style = MediaQuery.sizeOf(context).width < 300
+      ? text.titleMedium
+      : isDesktopShell(context) ? text.headlineSmall : text.titleLarge;
   return style?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.7, height: 1.1);
 }
 
@@ -48,7 +50,7 @@ EdgeInsets pagePadding(
   final desktop = width >= kDesktopShellMinWidth;
   // Callers that pass a reading measure (under 860) keep that column.
   final cap = desktop && maxWidth >= 860 ? 1120.0 : maxWidth;
-  final gutter = desktop ? 28.0 : 16.0;
+  final gutter = desktop ? 28.0 : width < 300 ? 8.0 : width >= 600 ? 24.0 : 16.0;
   final inSidebar = DesktopChrome.of(context);
   final contentWidth = inSidebar ? math.max(0.0, width - kDesktopSidebarWidth) : width;
   final side = math.max(gutter, (contentWidth - cap) / 2);

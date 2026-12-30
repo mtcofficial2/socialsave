@@ -29,8 +29,7 @@ import 'package:social_save/features/home/presentation/widgets/link_offer.dart';
 import 'package:social_save/features/library/app_share.dart';
 import 'package:social_save/features/library/hotspot_share.dart';
 import 'package:social_save/features/library/phone_handoff.dart';
-import 'package:social_save/features/library/presentation/vault_lock.dart'
-    show vaultServiceProvider;
+import 'package:social_save/features/library/presentation/vault_lock.dart' show vaultServiceProvider;
 import 'package:social_save/features/player/open_player.dart';
 import 'package:social_save/features/settings/presentation/providers/settings_controller.dart';
 import 'package:social_save/features/updates/update_card.dart';
@@ -104,11 +103,13 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
     String? setUrl;
     try {
       setUrl = await channel.invokeMethod<String>('consumeSharedSet');
-    } catch (e) { logQuiet('home_screen_v2', e); }
+    } catch (e) {
+      logQuiet('home_screen_v2', e);
+    }
     if (setUrl != null && setUrl.trim().isNotEmpty && mounted) {
       final target = setUrl.trim();
       if (isPublicSet(target) || target.startsWith('http')) {
-        context.push('/playlist', extra: target);
+        unawaited(context.push<void>('/playlist', extra: target));
         return true;
       }
     }
@@ -124,10 +125,10 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
     final url = ref.read(homeControllerProvider.notifier).validatedUrl();
     if (url == null || !mounted) return false;
     if (isPublicSet(url)) {
-      context.push('/playlist', extra: url);
+      unawaited(context.push<void>('/playlist', extra: url));
       return true;
     }
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     unawaited(offerLink(url));
     return true;
   }
@@ -163,7 +164,7 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
     if (!mounted) return;
     final state = ref.read(homeControllerProvider);
     if (state.error != null || state.url.isEmpty) return;
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     final url = ref.read(homeControllerProvider.notifier).validatedUrl() ?? state.url;
     if (isPublicSet(url)) {
       await context.push('/playlist', extra: url);
@@ -196,7 +197,7 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
     if (_brought(ref.read(homeControllerProvider).url)) return;
     final url = ref.read(homeControllerProvider.notifier).validatedUrl();
     if (url == null || !mounted) return;
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     if (isPublicSet(url)) {
       await context.push('/playlist', extra: url);
       return;
@@ -207,7 +208,8 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     final body = Scaffold(
-      body: SafeArea(bottom: false, 
+      body: SafeArea(
+        bottom: false,
         child: LayoutBuilder(
           builder: (context, c) {
             final wide = !Plat.isWeb && c.maxWidth >= kDesktopSplitWidth;
@@ -218,9 +220,7 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
     );
     if (Plat.isWindows) {
       return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyV, control: true): () => unawaited(_paste()),
-        },
+        bindings: {const SingleActivator(LogicalKeyboardKey.keyV, control: true): () => unawaited(_paste())},
         child: Focus(autofocus: true, child: body),
       );
     }
@@ -236,6 +236,18 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
 
   Widget _header(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (MediaQuery.sizeOf(context).width < 330 || MediaQuery.textScalerOf(context).scale(16) > 24) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Semantics(
+          header: true,
+          child: Text(
+            'Save a video',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+        ),
+      );
+    }
     final tag = AppConstants.appTagline.endsWith('.') ? AppConstants.appTagline : '${AppConstants.appTagline}.';
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 16),
@@ -258,10 +270,10 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
                   child: Text(
                     'Save a video',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          height: 1.05,
-                        ),
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                      height: 1.05,
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -269,7 +281,10 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
                 if (DesktopSupport.isWindows)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('Ctrl+V pastes a link.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                    child: Text(
+                      'Ctrl+V pastes a link.',
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    ),
                   ),
               ],
             ),
@@ -309,13 +324,14 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
   }
 
   Widget _narrow(BuildContext context) {
+    final gutter = (MediaQuery.sizeOf(context).width * .05).clamp(8.0, 24.0).toDouble();
     final scheme = Theme.of(context).colorScheme;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
         child: ListView(
           // Clears the floating nav pill plus the system inset.
-          padding: EdgeInsets.fromLTRB(20, 0, 20, math.max(120, 32 + MediaQuery.paddingOf(context).bottom)),
+          padding: EdgeInsets.fromLTRB(gutter, 0, gutter, math.max(120, 32 + MediaQuery.paddingOf(context).bottom)),
           children: [
             _header(context),
             const UpdateCard(),
@@ -386,7 +402,11 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
               padding: const EdgeInsets.only(top: 10),
               child: Row(
                 children: [
-                  SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary)),
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -413,15 +433,63 @@ class _HomeTools extends ConsumerWidget {
     final minimal = ref.watch(settingsControllerProvider.select((s) => s.minimalShortcuts));
     final scan = HotspotShare.supported ? 'Scan QR' : 'Receive';
     final items = <_QuickItem>[
-      _QuickItem(Icons.swap_horiz_rounded, 'Send', 'Send files to a nearby phone or PC', () => context.push('/share'), const Color(0xFF2563EB)),
-      _QuickItem(Icons.forum_rounded, 'Chats', 'Message people by username', () => context.push('/chat'), const Color(0xFF4F46E5)),
-      _QuickItem(Icons.movie_filter_rounded, 'Status', 'Prepare an HD WhatsApp status', () => context.push('/status'), const Color(0xFF7C3AED)),
+      _QuickItem(
+        Icons.swap_horiz_rounded,
+        'Send',
+        'Send files to a nearby phone or PC',
+        () => context.push('/share'),
+        const Color(0xFF2563EB),
+      ),
+      _QuickItem(
+        Icons.forum_rounded,
+        'Chats',
+        'Message people by username',
+        () => context.push('/chat'),
+        const Color(0xFF4F46E5),
+      ),
+      _QuickItem(
+        Icons.movie_filter_rounded,
+        'Status',
+        'Prepare an HD WhatsApp status',
+        () => context.push('/status'),
+        const Color(0xFF7C3AED),
+      ),
       if (HotspotShare.hostSupported)
-        _QuickItem(Icons.wifi_tethering_rounded, 'Hotspot', 'Hotspot share', () => showHotspotQuickShare(context), const Color(0xFF0891B2)),
-      _QuickItem(Icons.public_rounded, 'Browse', 'Browse sites and download videos', () => context.push('/browse'), const Color(0xFF0284C7)),
-      _QuickItem(Icons.library_music_rounded, 'Music', 'Open music player', () => context.push('/music'), const Color(0xFFDB2777)),
-      _QuickItem(Icons.video_library_rounded, 'Library', 'Open library', () => context.go('/library'), const Color(0xFF1D4ED8)),
-      _QuickItem(Icons.qr_code_scanner_rounded, scan, 'Scan a QR code to join', () => showReceiveFromPhone(context), const Color(0xFF0EA5E9)),
+        _QuickItem(
+          Icons.wifi_tethering_rounded,
+          'Hotspot',
+          'Hotspot share',
+          () => showHotspotQuickShare(context),
+          const Color(0xFF0891B2),
+        ),
+      _QuickItem(
+        Icons.public_rounded,
+        'Browse',
+        'Browse sites and download videos',
+        () => context.push('/browse'),
+        const Color(0xFF0284C7),
+      ),
+      _QuickItem(
+        Icons.library_music_rounded,
+        'Music',
+        'Open music player',
+        () => context.push('/music'),
+        const Color(0xFFDB2777),
+      ),
+      _QuickItem(
+        Icons.video_library_rounded,
+        'Library',
+        'Open library',
+        () => context.go('/library'),
+        const Color(0xFF1D4ED8),
+      ),
+      _QuickItem(
+        Icons.qr_code_scanner_rounded,
+        scan,
+        'Scan a QR code to join',
+        () => showReceiveFromPhone(context),
+        const Color(0xFF0EA5E9),
+      ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -441,7 +509,10 @@ class _HomeTools extends ConsumerWidget {
         const SizedBox(height: AppSpacing.sm),
         LayoutBuilder(
           builder: (context, constraints) {
-            const columns = 4;
+            final columns = (constraints.maxWidth / (MediaQuery.textScalerOf(context).scale(14) * 6.5))
+                .floor()
+                .clamp(1, 4)
+                .toInt();
             const gap = 8.0;
             final tileW = (constraints.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(
@@ -476,16 +547,10 @@ BoxDecoration _softPanel(ColorScheme scheme, {Color? glow}) {
   return BoxDecoration(
     color: dark ? scheme.surfaceContainerLow : const Color(0xF8FFFFFF),
     borderRadius: BorderRadius.circular(22),
-    border: Border.all(
-      color: dark ? Colors.white.withValues(alpha: 0.07) : scheme.outline.withValues(alpha: 0.85),
-    ),
+    border: Border.all(color: dark ? Colors.white.withValues(alpha: 0.07) : scheme.outline.withValues(alpha: 0.85)),
     boxShadow: [
       if (!dark)
-        BoxShadow(
-          color: (glow ?? scheme.primary).withValues(alpha: 0.08),
-          blurRadius: 18,
-          offset: const Offset(0, 8),
-        ),
+        BoxShadow(color: (glow ?? scheme.primary).withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, 8)),
     ],
   );
 }
@@ -504,37 +569,37 @@ class _QuickTile extends StatelessWidget {
       child: DecoratedBox(
         decoration: _softPanel(scheme, glow: item.tint),
         child: Material(
-        color: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            item.onTap();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: item.tint.withValues(alpha: 0.14), shape: BoxShape.circle),
-                  child: Icon(item.icon, size: 22, color: item.tint),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-              ],
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              item.onTap();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(color: item.tint.withValues(alpha: 0.14), shape: BoxShape.circle),
+                    child: Icon(item.icon, size: 22, color: item.tint),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -583,7 +648,12 @@ class _MinimalQuickTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onSurface.withValues(alpha: 0.86), letterSpacing: -0.1),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface.withValues(alpha: 0.86),
+                    letterSpacing: -0.1,
+                  ),
                 ),
               ],
             ),
@@ -600,10 +670,9 @@ class _RecentSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final items = ref.watch(downloadsControllerProvider).maybeWhen(
-          data: (rows) => rows,
-          orElse: () => const <DownloadRecord>[],
-        );
+    final items = ref
+        .watch(downloadsControllerProvider)
+        .maybeWhen(data: (rows) => rows, orElse: () => const <DownloadRecord>[]);
     final recent = items.take(4).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -612,7 +681,10 @@ class _RecentSection extends ConsumerWidget {
           children: [
             Semantics(
               header: true,
-              child: const Text('Recent', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+              child: const Text(
+                'Recent',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+              ),
             ),
             const Spacer(),
             TextButton(
@@ -671,65 +743,65 @@ class _RecentCard extends ConsumerWidget {
         child: DecoratedBox(
           decoration: _softPanel(scheme),
           child: Material(
-          color: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => context.push('/downloads/${record.id}'),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: VideoThumbnail(
-                      url: record.thumbnailUrl,
-                      durationSeconds: record.durationSeconds,
+            color: Colors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push('/downloads/${record.id}'),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 72,
                       height: 72,
-                      borderRadius: 16,
+                      child: VideoThumbnail(
+                        url: record.thumbnailUrl,
+                        durationSeconds: record.durationSeconds,
+                        height: 72,
+                        borderRadius: 16,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          record.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.25),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            PlatformLogo(platform: record.platform, size: 13),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                meta,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            record.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.25),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              PlatformLogo(platform: record.platform, size: 13),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  meta,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton.filledTonal(
-                    tooltip: 'Play',
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    onPressed: () => openInAppPlayer(context, record),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                  ),
-                ],
+                    IconButton.filledTonal(
+                      tooltip: 'Play',
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: () => openInAppPlayer(context, record),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );

@@ -22,19 +22,14 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activeCount = ref.watch(
-      downloadManagerProvider.select((state) => state.active.length),
-    );
+    final activeCount = ref.watch(downloadManagerProvider.select((state) => state.active.length));
 
     final wide = isDesktopShell(context);
     void selectTab(int index) {
       if (index != 1) {
         ref.read(vaultUnlockedProvider.notifier).state = false;
       }
-      navigationShell.goBranch(
-        index,
-        initialLocation: index == navigationShell.currentIndex,
-      );
+      navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
     }
 
     final chrome = Column(
@@ -42,7 +37,7 @@ class AppShell extends ConsumerWidget {
       children: [
         const PhoneRemote(),
         const MiniAudioBar(),
-        const _MiniDownloadHost(),
+        if (MediaQuery.sizeOf(context).height > 350 && navigationShell.currentIndex != 2) const _MiniDownloadHost(),
         if (!wide)
           ValueListenableBuilder<int>(
             valueListenable: ChatHistory.unreadTotal,
@@ -77,10 +72,7 @@ class AppShell extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: UpdateChecker(
-                        child: TabTransition(
-                          index: navigationShell.currentIndex,
-                          child: navigationShell,
-                        ),
+                        child: TabTransition(index: navigationShell.currentIndex, child: navigationShell),
                       ),
                     ),
                     chrome,
@@ -97,10 +89,7 @@ class AppShell extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       extendBody: true,
       body: UpdateChecker(
-        child: TabTransition(
-          index: navigationShell.currentIndex,
-          child: navigationShell,
-        ),
+        child: TabTransition(index: navigationShell.currentIndex, child: navigationShell),
       ),
       // One shared backdrop for the nav pill and the download pill.
       bottomNavigationBar: BackdropGroup(child: chrome),
@@ -113,15 +102,9 @@ class _MiniDownloadHost extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(
-      downloadManagerProvider.select((state) => state.current),
-    );
-    final activeCount = ref.watch(
-      downloadManagerProvider.select((state) => state.active.length),
-    );
-    if (current == null ||
-        current.status == DownloadStatus.completed ||
-        current.status == DownloadStatus.cancelled) {
+    final current = ref.watch(downloadManagerProvider.select((state) => state.current));
+    final activeCount = ref.watch(downloadManagerProvider.select((state) => state.active.length));
+    if (current == null || current.status == DownloadStatus.completed || current.status == DownloadStatus.cancelled) {
       return const SizedBox.shrink();
     }
     return Align(
@@ -132,9 +115,10 @@ class _MiniDownloadHost extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
           child: _MiniProgress(
             title: current.title,
-            progress: current.progress,
+            progress: current.progressOrNull,
+            reading: current.percent == null ? current.stageLabel : '${current.percent}% ${current.stageLabel}',
             others: activeCount > 1 ? activeCount - 1 : 0,
-            speed: ref.watch(formattersProvider).speed(current.bytesPerSecond),
+            speed: current.bytesPerSecond <= 0 ? '' : ref.watch(formattersProvider).speed(current.bytesPerSecond),
             thumbnail: current.thumbnailUrl,
             onOpen: () => context.push('/progress/${current.id}'),
             onPause: current.status.canPause
@@ -151,6 +135,7 @@ class _MiniProgress extends StatelessWidget {
   const _MiniProgress({
     required this.title,
     required this.progress,
+    required this.reading,
     required this.speed,
     this.others = 0,
     required this.onOpen,
@@ -159,7 +144,8 @@ class _MiniProgress extends StatelessWidget {
   });
 
   final String title;
-  final double progress;
+  final double? progress;
+  final String reading;
   final String speed;
   final int others;
   final String? thumbnail;
@@ -173,81 +159,83 @@ class _MiniProgress extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.4,
       child: FloatingGlass(
-      radius: AppRadii.xl,
-      bare: true,
-      child: Semantics(
-        button: true,
-        label:
-            'Download in progress: $title, ${(progress * 100).round()} percent. Tap to open.',
-        onTap: onOpen,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+        radius: AppRadii.xl,
+        bare: true,
+        child: Semantics(
+          button: true,
+          label: 'Download in progress: $title, $reading. Tap to open.',
           onTap: onOpen,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: AppRadii.smAll,
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: thumbnail == null || thumbnail!.isEmpty
-                        ? ColoredBox(color: scheme.surfaceContainerHigh)
-                        : CachedNetworkImage(
-                            imageUrl: thumbnail!,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 120,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            errorWidget: (_, _, _) => ColoredBox(color: scheme.surfaceContainerHigh),
-                          ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.itemSubtitle.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onSurface,
-                        ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+              child: Row(
+                children: [
+                  if (MediaQuery.sizeOf(context).width >= 340) ...[
+                    ClipRRect(
+                      borderRadius: AppRadii.smAll,
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: thumbnail == null || thumbnail!.isEmpty
+                            ? ColoredBox(color: scheme.surfaceContainerHigh)
+                            : CachedNetworkImage(
+                                imageUrl: thumbnail!,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 120,
+                                fadeInDuration: Duration.zero,
+                                fadeOutDuration: Duration.zero,
+                                errorWidget: (_, _, _) => ColoredBox(color: scheme.surfaceContainerHigh),
+                              ),
                       ),
-                      Text(
-                        others > 0
-                            ? '${(progress * 100).round()}%  •  $speed  •  ${others + 1} at once'
-                            : '${(progress * 100).round()}%  •  $speed',
-                        // 1.0.49: accent text on light glass fell under 4.5:1.
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.caption.copyWith(
-                          color: scheme.onSurface.withValues(alpha: 0.72),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.itemSubtitle.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface),
                         ),
-                      ),
-                    ],
+                        Text(
+                          [reading, if (speed.isNotEmpty) speed, if (others > 0) '+$others'].join('  \u00b7  '),
+                          // 1.0.49: accent text on light glass fell under 4.5:1.
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.caption.copyWith(color: scheme.onSurface.withValues(alpha: 0.72)),
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          minHeight: 4,
+                          value: progress ?? (MediaQuery.disableAnimationsOf(context) ? 0.0 : null),
+                          semanticsValue: reading,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (onPause != null)
-                  IconButton(
-                    tooltip: 'Pause download',
-                    onPressed: onPause,
-                    icon: const Icon(Icons.pause_rounded, size: 20),
-                  ),
-                IconButton(
-                  tooltip: 'Open download',
-                  onPressed: onOpen,
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                ),
-              ],
+                  if (onPause != null)
+                    IconButton(
+                      tooltip: 'Pause download',
+                      onPressed: onPause,
+                      icon: const Icon(Icons.pause_rounded, size: 20),
+                    ),
+                  if (MediaQuery.sizeOf(context).width >= 340)
+                    IconButton(
+                      tooltip: 'Open download',
+                      onPressed: onOpen,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

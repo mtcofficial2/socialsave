@@ -83,7 +83,7 @@ class DownloadKeepAliveService : Service() {
             .setOngoing(!paused)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .setProgress(100, progress.coerceIn(0, 100), progress <= 0 && !paused)
+            .setProgress(100, progress.coerceIn(0, 100), progress < 0 && !paused)
             .addAction(0, if (paused) "Resume" else "Pause", toggle)
             .addAction(0, "Cancel", cancel)
             .build()

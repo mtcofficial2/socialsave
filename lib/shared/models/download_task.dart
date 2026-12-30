@@ -55,38 +55,43 @@ class DownloadTask extends Equatable {
   /// works, then 'saving' for the local copy. null for plain downloads.
   final String? phase;
 
-  /// Engine progress 0..0.99 (all streams and the merge) for one smooth bar.
+  /// Phase-local fraction for conversion or engine diagnostics.
   final double? prepareFraction;
 
-  /// Null when a real percentage cannot be computed (unknown size, merge, or
-  /// post-download conversion with no encoder clock).
   double? get progressOrNull {
     if (status == DownloadStatus.completed) return 1;
-    if (phase == 'merging') return null;
+    if (phase == 'merging' || phase == 'askTiktok') return null;
     if (phase == 'shareable') {
-      final prep = prepareFraction;
-      if (prep == null) return null;
-      return prep.clamp(0.0, 0.99);
-    }
-    final engine = prepareFraction;
-    if (engine != null && phase != null) {
-      if (phase == 'saving') {
-        final total = totalBytes;
-        if (total == null || total <= 0) return engine.clamp(0.0, 0.99);
-        final bytes = (receivedBytes / total).clamp(0.0, 1.0);
-        return (engine + (1 - engine) * bytes).clamp(0.0, 0.99);
-      }
-      return engine.clamp(0.0, 0.99);
+      final fraction = prepareFraction;
+      return fraction != null && fraction.isFinite ? fraction.clamp(0.0, .99) : null;
     }
     final total = totalBytes;
-    if (total == null || total <= 0) return null;
-    return (receivedBytes / total).clamp(0.0, 1.0);
+    if (total == null || total <= 0 || receivedBytes < 0 || receivedBytes > total) return null;
+    return (receivedBytes / total).clamp(0.0, .99);
+  }
+
+  int? get percent {
+    if (status == DownloadStatus.completed) return 100;
+    if (progressOrNull == null) return null;
+    if (phase == 'shareable') return (progressOrNull! * 100).floor();
+    return (receivedBytes * 100 ~/ totalBytes!).clamp(0, 99);
+  }
+
+  String get stageLabel {
+    if (status != DownloadStatus.running) return status.label;
+    return switch (phase) {
+      'merging' => 'Merging video and audio',
+      'saving' => 'Saving to device',
+      'shareable' => 'Preparing for TikTok',
+      'askTiktok' => 'Waiting for your choice',
+      _ => receivedBytes == 0 && bytesPerSecond <= 0 ? 'Preparing' : 'Downloading',
+    };
   }
 
   double get progress => progressOrNull ?? 0.0;
 
   Duration? get eta {
-    if (bytesPerSecond <= 0 || totalBytes == null) {
+    if (!bytesPerSecond.isFinite || bytesPerSecond <= 0 || totalBytes == null || progressOrNull == null) {
       return null;
     }
     final remaining = totalBytes! - receivedBytes;
@@ -110,6 +115,7 @@ class DownloadTask extends Equatable {
     Map<String, String>? requestHeaders,
     String? phase,
     double? prepareFraction,
+    bool clearTotal = false,
     bool clearError = false,
     bool clearPhase = false,
     bool clearPrepareFraction = false,
@@ -125,7 +131,7 @@ class DownloadTask extends Equatable {
       format: format,
       status: status ?? this.status,
       receivedBytes: receivedBytes ?? this.receivedBytes,
-      totalBytes: totalBytes ?? this.totalBytes,
+      totalBytes: clearTotal ? null : totalBytes ?? this.totalBytes,
       bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
       localPath: localPath ?? this.localPath,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -136,9 +142,7 @@ class DownloadTask extends Equatable {
       directUrl: directUrl ?? this.directUrl,
       requestHeaders: requestHeaders ?? this.requestHeaders,
       phase: clearPhase ? null : (phase ?? this.phase),
-      prepareFraction: clearPhase || clearPrepareFraction
-          ? null
-          : (prepareFraction ?? this.prepareFraction),
+      prepareFraction: clearPhase || clearPrepareFraction ? null : (prepareFraction ?? this.prepareFraction),
     );
   }
 
@@ -205,11 +209,7 @@ class DownloadTask extends Equatable {
       thumbnailUrl: json['thumbnailUrl'] as String?,
       author: json['author'] as String?,
       platform: SocialPlatform.fromId(json['platform'] as String?),
-      format: MediaFormat.fromJson(
-        json['format'] is Map
-            ? Map<String, dynamic>.from(json['format'] as Map)
-            : const {},
-      ),
+      format: MediaFormat.fromJson(json['format'] is Map ? Map<String, dynamic>.from(json['format'] as Map) : const {}),
       status: DownloadStatus.fromName(json['status'] as String?),
       receivedBytes: json['receivedBytes'] as int? ?? 0,
       totalBytes: json['totalBytes'] as int?,
@@ -220,36 +220,34 @@ class DownloadTask extends Equatable {
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
       jobId: json['jobId'] as String?,
       directUrl: json['directUrl'] as String?,
-      requestHeaders: headers is Map
-          ? headers.map((key, value) => MapEntry('$key', '$value'))
-          : null,
+      requestHeaders: headers is Map ? headers.map((key, value) => MapEntry('$key', '$value')) : null,
     );
   }
 
   @override
   List<Object?> get props => [
-        id,
-        sourceUrl,
-        downloadUrl,
-        title,
-        thumbnailUrl,
-        author,
-        platform,
-        format,
-        status,
-        receivedBytes,
-        totalBytes,
-        bytesPerSecond,
-        localPath,
-        errorMessage,
-        supportsResume,
-        durationSeconds,
-        createdAt,
-        jobId,
-        directUrl,
-        requestHeaders,
-        jobId,
-        phase,
-        prepareFraction,
-      ];
+    id,
+    sourceUrl,
+    downloadUrl,
+    title,
+    thumbnailUrl,
+    author,
+    platform,
+    format,
+    status,
+    receivedBytes,
+    totalBytes,
+    bytesPerSecond,
+    localPath,
+    errorMessage,
+    supportsResume,
+    durationSeconds,
+    createdAt,
+    jobId,
+    directUrl,
+    requestHeaders,
+    jobId,
+    phase,
+    prepareFraction,
+  ];
 }

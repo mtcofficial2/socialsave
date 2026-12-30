@@ -112,9 +112,7 @@ func (s *Store) SetProgress(id string, value float64, downloaded, total int64, s
 	defer s.mu.Unlock()
 	job, ok := s.all[id]
 	if ok && job.State == "processing" {
-		if value > job.Progress {
-			job.Progress = value
-		}
+		job.Progress = value
 		job.Downloaded = downloaded
 		job.Total = total
 		job.Speed = speed
