@@ -159,11 +159,7 @@ class NearbyIncomingCard extends StatelessWidget {
           left: 12,
           right: 12,
           bottom: 96,
-          // Size the overlay to the card. A Center in this slot grows to the
-          // window height and can leave an empty panel after Cancel.
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: 1,
+          child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Material(
