@@ -177,6 +177,10 @@ Future<void> _sendWithProgress(BuildContext context, SendBundle bundle, Object t
   finished = true;
   overall.value = error == null ? 1 : overall.value;
   status.value = error ?? 'Sent ✓ ${bundle.count == 1 ? '' : '${bundle.count} files. '}${meter.doneLabel}';
+  // Cancel used to leave this dialog up until Done. Close it with the transfer.
+  if (cancel.value && context.mounted) {
+    Navigator.of(context, rootNavigator: true).pop();
+  }
   await dialog;
 }
 

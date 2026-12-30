@@ -598,9 +598,23 @@ class PhoneHandoff {
   static final ValueNotifier<DropState?> drop = ValueNotifier<DropState?>(null);
   static final Map<String, Directory> _dropDirs = {};
   static String? _dropBundle;
+  static bool _dropCancel = false;
+
+  /// Stops the file arriving through a drop code and closes the progress dialog.
+  static void cancelDropReceive() {
+    _dropCancel = true;
+    final current = drop.value;
+    drop.value = DropState(
+      title: current?.title ?? 'Video',
+      received: current?.received ?? 0,
+      total: current?.total ?? 0,
+      failed: true,
+    );
+  }
 
   /// Starts listening and returns the code to show, or null without Wi-Fi.
   static Future<String?> openDrop() async {
+    _dropCancel = false;
     await closeDrop();
     final ips = await lanIps();
     if (ips.isEmpty) return null;
@@ -680,6 +694,7 @@ class PhoneHandoff {
       await TransferBoost.begin();
       try {
         got = await writeStreamToFile(req, dest, onBytes: (n) {
+          if (_dropCancel) throw StateError('cancelled');
           got = n;
           if (meter.update(n, total)) {
             drop.value = DropState(title: title, received: n, total: total, busy: true, detail: meter.label);
@@ -689,6 +704,15 @@ class PhoneHandoff {
         got = -1;
       } finally {
         await TransferBoost.end();
+      }
+      if (_dropCancel) {
+        try {
+          await dest.delete();
+        } catch (e) { logQuiet('phone_handoff', e); }
+        drop.value = DropState(title: title, received: got, total: total, failed: true);
+        res.statusCode = HttpStatus.badRequest;
+        await res.close();
+        return;
       }
       final ok = total >= 0 ? got == total : got > 32;
       if (!ok) {
@@ -2027,30 +2051,48 @@ Future<bool> _showDropProgress(BuildContext context) async {
   }
   PhoneHandoff.drop.addListener(listener);
   listener();
+  BuildContext? dialogContext;
   final dialog = showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => AlertDialog(
-      title: const Text('Receiving…'),
-      content: ValueListenableBuilder<DropState?>(
-        valueListenable: PhoneHandoff.drop,
-        builder: (context, v, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(v?.title ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 12),
-            LinearProgressIndicator(value: v?.fraction),
-            const SizedBox(height: 6),
-            Text(v == null ? '' : '${v.fraction == null ? '' : '${(v.fraction! * 100).toStringAsFixed(0)}% · '}${v.detail}'),
-          ],
+    useRootNavigator: true,
+    builder: (context) {
+      dialogContext = context;
+      return AlertDialog(
+        title: const Text('Receiving…'),
+        content: ValueListenableBuilder<DropState?>(
+          valueListenable: PhoneHandoff.drop,
+          builder: (context, v, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(v?.title ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: v?.fraction),
+              const SizedBox(height: 6),
+              Text(v == null ? '' : '${v.fraction == null ? '' : '${(v.fraction! * 100).toStringAsFixed(0)}% · '}${v.detail}'),
+            ],
+          ),
         ),
-      ),
-    ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              PhoneHandoff.cancelDropReceive();
+              if (!done.isCompleted) {
+                done.complete(const DropState(title: '', received: 0, total: 0, failed: true));
+              }
+              Navigator.pop(context);
+            },
+            child: const Text('Cancel'),
+          ),
+        ],
+      );
+    },
   );
   final result = await done.future.timeout(const Duration(hours: 2),
       onTimeout: () => const DropState(title: '', received: 0, total: 0, failed: true));
   PhoneHandoff.drop.removeListener(listener);
-  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+  final dialogCtx = dialogContext;
+  if (dialogCtx != null && dialogCtx.mounted) Navigator.pop(dialogCtx);
   await dialog;
   final file = result.file;
   messenger.showSnackBar(SnackBar(

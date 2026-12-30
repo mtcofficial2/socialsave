@@ -126,6 +126,20 @@ class _TitleBarSyncState extends State<_TitleBarSync> {
 Widget _desktopKeys(Widget child) {
   if (!Plat.isWindows) return child;
   void back() {
+    // A transfer dialog sits above the page. Pop that first so Cancel/Esc
+    // cannot leave the dialog (or its barrier) stuck over Preview.
+    final nav = appRouter.routerDelegate.navigatorKey.currentState;
+    if (nav != null) {
+      Route<dynamic>? top;
+      nav.popUntil((route) {
+        top = route;
+        return true;
+      });
+      if (top is PopupRoute) {
+        nav.pop();
+        return;
+      }
+    }
     if (appRouter.canPop()) appRouter.pop();
   }
   return Listener(
