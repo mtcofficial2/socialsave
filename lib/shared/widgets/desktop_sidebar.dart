@@ -31,49 +31,37 @@ class DesktopSidebar extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: SizedBox(
-      width: kDesktopSidebarWidth,
-      // 1.0.49: the rail is a glass column. Painted only (no backdrop
-      // blur), so the whole window does not re-blur on every repaint.
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: GlassTokens.tint(scheme.brightness == Brightness.dark),
+        width: kDesktopSidebarWidth,
+        // 1.0.49: the rail is a glass column. Painted only (no backdrop
+        // blur), so the whole window does not re-blur on every repaint.
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: GlassTokens.tint(scheme.brightness == Brightness.dark),
+            ),
+            border: Border(
+              right: BorderSide(
+                color: Colors.white.withValues(alpha: scheme.brightness == Brightness.dark ? 0.10 : 0.70),
+              ),
+            ),
           ),
-          border: Border(
-            right: BorderSide(
-              color: Colors.white.withValues(alpha: scheme.brightness == Brightness.dark ? 0.10 : 0.70),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 22, 14, 16),
+            child: ListView(
+              children: [
+                const Padding(padding: EdgeInsets.fromLTRB(8, 0, 8, 22), child: AppLogo(size: 32, showWordmark: true)),
+                _SideNav(index: index, downloadBadge: downloadBadge, moreBadge: moreBadge, onSelect: onSelect),
+                const SizedBox(height: 24),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.sm, 0),
+                  child: Text('SocialSave ${AppConstants.appVersion}', style: tokens.caption),
+                ),
+              ],
             ),
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 22, 14, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(8, 0, 8, 22),
-                child: AppLogo(size: 32, showWordmark: true),
-              ),
-              _SideNav(
-                index: index,
-                downloadBadge: downloadBadge,
-                moreBadge: moreBadge,
-                onSelect: onSelect,
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.md, AppSpacing.sm, 0),
-                child: Text(
-                  'SocialSave ${AppConstants.appVersion}',
-                  style: tokens.caption,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
       ),
     );
   }
@@ -84,12 +72,7 @@ class DesktopSidebar extends StatelessWidget {
 const double _kSideSlot = 48;
 
 class _SideNav extends StatelessWidget {
-  const _SideNav({
-    required this.index,
-    required this.downloadBadge,
-    required this.moreBadge,
-    required this.onSelect,
-  });
+  const _SideNav({required this.index, required this.downloadBadge, required this.moreBadge, required this.onSelect});
 
   final int index;
   final int downloadBadge;
@@ -197,14 +180,8 @@ class _SideDestinationState extends State<_SideDestination> {
             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
             padding: const EdgeInsets.symmetric(horizontal: 6),
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              borderRadius: AppRadii.pillAll,
-            ),
-            child: Text(
-              widget.badge > 9 ? '9+' : '${widget.badge}',
-              style: context.tokens.badge,
-            ),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: AppRadii.pillAll),
+            child: Text(widget.badge > 9 ? '9+' : '${widget.badge}', style: context.tokens.badge),
           ),
       ],
     );
@@ -225,9 +202,7 @@ class _SideDestinationState extends State<_SideDestination> {
             curve: AppDurations.curve,
             alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
-              color: !selected && _hover
-                  ? scheme.onSurface.withValues(alpha: 0.06)
-                  : Colors.transparent,
+              color: !selected && _hover ? scheme.onSurface.withValues(alpha: 0.06) : Colors.transparent,
               borderRadius: AppRadii.pillAll,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14),

@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'package:social_save/shared/widgets/transfer_meter.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -47,7 +48,8 @@ class ActiveDownloadScreen extends ConsumerWidget {
     final queued = ref.watch(
       downloadManagerProvider.select((state) => state.active.where((item) => item.id != task.id).toList()),
     );
-    final small = MediaQuery.sizeOf(context).width < 360;
+    final small = MediaQuery.sizeOf(context).width < 320;
+    final compact = MediaQuery.sizeOf(context).width < 280;
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -70,6 +72,7 @@ class ActiveDownloadScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            if (compact) TransferMeter(task: task, detailed: true, ring: true),
             const SizedBox(height: AppSpacing.lg),
             GlassCard(
               clipBehavior: Clip.antiAlias,
@@ -79,10 +82,17 @@ class ActiveDownloadScreen extends ConsumerWidget {
                     padding: EdgeInsets.all(small ? 12 : 22),
                     child: Column(
                       children: [
+                        if (!small && task.thumbnailUrl?.isNotEmpty == true) ...[
+                          AspectRatio(
+                            aspectRatio: 16 / 8,
+                            child: VideoThumbnail(url: task.thumbnailUrl, height: 240, borderRadius: 17),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (!small) ...[
+                            if (!small && task.thumbnailUrl?.isNotEmpty != true) ...[
                               SizedBox(
                                 width: 80,
                                 height: 80,
@@ -129,13 +139,14 @@ class ActiveDownloadScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: AppSpacing.lg),
-                        TransferMeter(task: task, detailed: true),
+                        if (!compact) TransferMeter(task: task, detailed: true),
                         if (task.status == DownloadStatus.waitingPower && task.errorMessage != null)
                           Text(task.errorMessage!),
                         if (task.status.canCancel) ...[
                           const SizedBox(height: 20),
                           AdaptiveActions(
-                            first: FilledButton.tonalIcon(
+                            first: FilledButton.icon(
+                              style: glassAction(context),
                               onPressed: task.status.canPause
                                   ? () => manager.pause(task.id)
                                   : task.status.canResume

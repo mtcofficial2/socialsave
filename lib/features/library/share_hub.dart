@@ -1,5 +1,7 @@
+import 'package:social_save/shared/widgets/page_layout.dart';
+import 'package:social_save/shared/widgets/liquid_glass.dart';
+import 'package:social_save/shared/widgets/transfer_meter.dart';
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -195,27 +197,19 @@ class _ShareHubScreenState extends State<ShareHubScreen> with SingleTickerProvid
                 const SizedBox(height: 8),
                 const SessionBanner(),
                 const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: FilledButton.icon(
+                AdaptiveActions(first:FilledButton.icon(
                       key: const ValueKey('hub-send'),
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                      style: glassAction(context).copyWith(minimumSize:const WidgetStatePropertyAll(Size(0,52))),
                       onPressed: () => pickAndSendBundle(context, folder: false),
                       icon: const Icon(Icons.send_rounded),
                       label: const Text('Send files'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
+                    ),second:OutlinedButton.icon(
                       key: const ValueKey('hub-receive'),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
                       onPressed: () => showReceiveFromPhone(context),
                       icon: const Icon(Icons.download_rounded),
                       label: const Text('Receive'),
-                    ),
-                  ),
-                ]),
+                    ),),
                 const SizedBox(height: 14),
                 if (HotspotShareAvailability.canFastConnect)
                   _action(context,
@@ -430,6 +424,7 @@ class _ReceivedTextScreenState extends State<ReceivedTextScreen> {
           : items.isEmpty
               ? const Center(child: Text('Nothing received yet.'))
               : ListView.builder(
+              padding:pagePadding(context,top:8,maxWidth:720),
                   itemCount: items.length,
                   itemBuilder: (context, i) => Semantics(
                     label: 'Text from ${items[i].$1}: ${items[i].$2}',
@@ -481,10 +476,11 @@ class _TrustedDevicesScreenState extends State<TrustedDevicesScreen> {
                   ),
                 )
               : ListView(
+                  padding:pagePadding(context,top:8,maxWidth:720),
                   children: [
                     for (final d in items)
                       ListTile(
-                        leading: const Icon(Icons.verified_user_rounded),
+                        leading: MediaQuery.sizeOf(context).width<300?null:const Icon(Icons.verified_user_rounded),
                         title: Text(d.$2),
                         subtitle: const Text('Can send files without asking'),
                         trailing: TextButton(

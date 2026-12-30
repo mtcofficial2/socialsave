@@ -209,13 +209,13 @@ class _ChatAdminScreenState extends State<ChatAdminScreen> {
     final detail = _pickKind == null ? null : _detail(showTitle: wide);
     final showing = !wide && detail != null;
     return Scaffold(
-      backgroundColor: dark ? ChatUiTokens.canvasDark : scheme.surface,
+      backgroundColor: (dark ? ChatUiTokens.canvasDark : scheme.surface).withValues(alpha:.75),
       appBar: AppBar(
         leading: showing
             ? BackButton(onPressed: _clearPick)
             : null,
         title: Text(showing ? _detailTitle() : 'Monitor'),
-        backgroundColor: dark ? ChatUiTokens.canvasDark : scheme.surface,
+        backgroundColor: (dark ? ChatUiTokens.canvasDark : scheme.surface).withValues(alpha:.75),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,

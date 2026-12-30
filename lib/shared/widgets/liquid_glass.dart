@@ -5,11 +5,7 @@ import 'package:flutter/material.dart';
 /// Appearance setting for the iPhone-style lens. Missing scope means on,
 /// which is the default, so a control built above the app shell still matches.
 class LiquidGlassScope extends InheritedWidget {
-  const LiquidGlassScope({
-    super.key,
-    required this.enabled,
-    required super.child,
-  });
+  const LiquidGlassScope({super.key, required this.enabled, required super.child});
 
   final bool enabled;
 
@@ -83,9 +79,7 @@ class IosGlassPainter extends CustomPainter {
             dark ? Colors.black.withValues(alpha: 0.18) : Colors.white.withValues(alpha: 0.38),
             dark ? const Color(0x00000000) : const Color(0x00FFFFFF),
           ],
-        ).createShader(
-          Rect.fromLTWH(0, size.height * 0.62, size.width, size.height * 0.38),
-        ),
+        ).createShader(Rect.fromLTWH(0, size.height * 0.62, size.width, size.height * 0.38)),
     );
     canvas.restore();
 
@@ -109,20 +103,13 @@ class IosGlassPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant IosGlassPainter oldDelegate) =>
-      oldDelegate.dark != dark || oldDelegate.radius != radius;
+  bool shouldRepaint(covariant IosGlassPainter oldDelegate) => oldDelegate.dark != dark || oldDelegate.radius != radius;
 }
 
 /// Painted lens. No blur, so it can sit on buttons and player controls
 /// without re-filtering the screen.
 class IosGlassPlate extends StatelessWidget {
-  const IosGlassPlate({
-    super.key,
-    required this.dark,
-    this.radius,
-    this.shadow = false,
-    this.child,
-  });
+  const IosGlassPlate({super.key, required this.dark, this.radius, this.shadow = false, this.child});
 
   final bool dark;
   final double? radius;
@@ -246,6 +233,33 @@ Widget liquidGlassButtonLayer(BuildContext context, Set<WidgetState> states, Wid
   );
 }
 
+/// Primary actions keep a distinct tint from secondary glass controls.
+ButtonStyle glassAction(BuildContext context) {
+  if (!LiquidGlassScope.of(context) || MediaQuery.highContrastOf(context)) return const ButtonStyle();
+  return FilledButton.styleFrom(
+    foregroundColor: Colors.white,
+    iconColor: Colors.white,
+    backgroundColor: Colors.transparent,
+    minimumSize: const Size(48, 48),
+  ).copyWith(
+    backgroundBuilder: (context, states, child) {
+      if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(40),
+          border: Border.all(color: const Color(0x887ac6ff)),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xff1174e6), Color(0xff074ad5)],
+          ),
+        ),
+        child: child,
+      );
+    },
+  );
+}
+
 /// Traveling lens. It stretches only while the selection moves.
 class LiquidSlider extends StatefulWidget {
   const LiquidSlider({
@@ -360,21 +374,9 @@ class _LiquidSliderState extends State<LiquidSlider> with SingleTickerProviderSt
         final squeeze = bulge * 2.0;
         final cross = widget.pad + squeeze;
         if (widget.vertical) {
-          return Positioned(
-            top: left,
-            height: width,
-            left: cross,
-            right: cross,
-            child: child!,
-          );
+          return Positioned(top: left, height: width, left: cross, right: cross, child: child!);
         }
-        return Positioned(
-          left: left,
-          top: cross,
-          bottom: cross,
-          width: width,
-          child: child!,
-        );
+        return Positioned(left: left, top: cross, bottom: cross, width: width, child: child!);
       },
       child: lens,
     );
@@ -385,13 +387,7 @@ class _LiquidSliderState extends State<LiquidSlider> with SingleTickerProviderSt
 /// behind [count] equal slots. When it is off, [child] is returned as-is
 /// so the existing per-tab fill stays.
 class GlassChoiceShell extends StatelessWidget {
-  const GlassChoiceShell({
-    super.key,
-    required this.index,
-    required this.count,
-    required this.child,
-    this.pad = 0,
-  });
+  const GlassChoiceShell({super.key, required this.index, required this.count, required this.child, this.pad = 0});
 
   final int index;
   final int count;
@@ -454,14 +450,15 @@ class ThemeModePicker extends StatelessWidget {
       (ThemeMode.light, Icons.light_mode, 'Light'),
       (ThemeMode.dark, Icons.dark_mode_outlined, 'Dark'),
     ];
+    if(MediaQuery.sizeOf(context).width<300){
+      return Column(children:[for(final item in items)
+        TextButton.icon(onPressed:()=>onChanged(item.$1),icon:Icon(mode==item.$1?Icons.check_circle:item.$2),label:Text(item.$3))]);
+    }
     final index = items.indexWhere((item) => item.$1 == mode);
     return Container(
       height: 48,
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(999),
-      ),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(999)),
       child: LayoutBuilder(
         builder: (context, box) {
           return Stack(
@@ -475,10 +472,7 @@ class ThemeModePicker extends StatelessWidget {
                 pad: 0,
               ),
               Row(
-                children: [
-                  for (final item in items)
-                    Expanded(child: _glassCell(context, item.$1, item.$2, item.$3)),
-                ],
+                children: [for (final item in items) Expanded(child: _glassCell(context, item.$1, item.$2, item.$3))],
               ),
             ],
           );
@@ -554,10 +548,7 @@ class ThemeModePicker extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: BoxDecoration(color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
           cell(systemLabel, systemIcon, ThemeMode.system),
@@ -630,12 +621,7 @@ class LiquidOrSegmented<T> extends StatelessWidget {
                 dark: scheme.brightness == Brightness.dark,
                 pad: 0,
               ),
-              Row(
-                children: [
-                  for (final segment in segments)
-                    Expanded(child: _cell(context, segment)),
-                ],
-              ),
+              Row(children: [for (final segment in segments) Expanded(child: _cell(context, segment))]),
             ],
           );
         },

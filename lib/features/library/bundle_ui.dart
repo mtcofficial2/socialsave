@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/page_layout.dart';
 import 'dart:async';
 import 'package:social_save/core/platform/plat.dart';
 import 'dart:io';
@@ -286,6 +287,7 @@ class _ReceivedScreenState extends State<ReceivedScreen> {
       body: _items.isEmpty
           ? const Center(child: Text('Nothing received yet.\nFiles and folders sent to you appear here.', textAlign: TextAlign.center))
           : ListView.builder(
+              padding:pagePadding(context,top:8,maxWidth:720),
               itemCount: _items.length,
               itemBuilder: (context, i) {
                 final e = _items[i];

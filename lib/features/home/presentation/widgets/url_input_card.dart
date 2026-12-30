@@ -53,7 +53,7 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
     });
 
     final ready = platform != SocialPlatform.unknown;
-    final emphasizePaste = state.canPasteLink && state.url.trim().isEmpty;
+    final emphasizePaste = state.url.trim().isEmpty;
     return GlassCard(
       blur: false,
       child: Padding(
@@ -70,7 +70,7 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
             const SizedBox(height: 10),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
+                color: scheme.surfaceContainerLow.withValues(alpha: .68),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: ready ? scheme.primary.withValues(alpha: 0.45) : scheme.outlineVariant),
               ),
@@ -186,7 +186,7 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
     if (emphasizePaste) {
       return FilledButton.icon(
         key: const Key('paste-button'),
-        style: style,
+        style: style.merge(glassAction(context)),
         onPressed: onPressed,
         icon: icon,
         label: label,
@@ -234,7 +234,7 @@ class _UrlInputCardState extends ConsumerState<UrlInputCard> {
     }
     return FilledButton.icon(
       key: const Key('analyze-button'),
-      style: style,
+      style: style.merge(glassAction(context)),
       onPressed: onPressed,
       icon: icon,
       label: label,

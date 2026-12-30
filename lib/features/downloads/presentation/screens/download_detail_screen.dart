@@ -1,3 +1,5 @@
+import 'package:social_save/shared/widgets/liquid_glass.dart';
+import 'package:social_save/shared/widgets/transfer_meter.dart';
 import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -114,29 +116,19 @@ class DownloadDetailScreen extends ConsumerWidget {
                 ),
               ],
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
+              AdaptiveActions(first:OutlinedButton.icon(
                       onPressed: () => _guard(
                         context,
                         () => controller.share(record),
                       ),
                       icon: const Icon(Icons.ios_share),
                       label: const Text('Share'),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => openInAppPlayer(context, record),
+                    ),second:FilledButton.icon(
+                      style:glassAction(context),onPressed: () => openInAppPlayer(context, record),
                       icon: const Icon(Icons.play_arrow_rounded),
                       label: const Text('Play'),
-                    ),
-                  ),
-                ],
-              ),
-              if (DesktopSupport.isWindows && record.localPath != null) ...[
+                    ),),
+                if (DesktopSupport.isWindows && record.localPath != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 OutlinedButton.icon(
                   onPressed: () => DesktopSupport.revealInFolder(record.localPath!),

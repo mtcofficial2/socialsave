@@ -892,7 +892,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               autofocus: true,
               onKeyEvent: _onKey,
               child: Scaffold(
-                backgroundColor: scheme.surface,
+                backgroundColor: _artPath == null ? Colors.transparent : scheme.surface,
                 body: Stack(
                   fit: StackFit.expand,
                   children: [

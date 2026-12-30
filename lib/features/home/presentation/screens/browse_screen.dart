@@ -147,7 +147,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
             margin: const EdgeInsets.only(right: 8),
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: scheme.surfaceContainerHigh,
+              color: scheme.surfaceContainerHigh.withValues(alpha:.72),border:Border.all(color:scheme.onSurface.withValues(alpha:.19)),
               borderRadius: BorderRadius.circular(24),
             ),
             child: Row(children: [
@@ -174,7 +174,17 @@ class _BrowseScreenState extends State<BrowseScreen> {
             ]),
           ),
           actions: [
-            if (_embedded) ...[
+            if(_embedded && MediaQuery.sizeOf(context).width<410)
+              PopupMenuButton<int>(tooltip:'Browser controls',onSelected:(choice){
+                if(choice==0)_web!.goBack();
+                if(choice==1)_web!.goForward();
+                if(choice==2)_web!.reload();
+              },itemBuilder:(_)=>[
+                PopupMenuItem(value:0,enabled:_canBack,child:const Text('Back')),
+                PopupMenuItem(value:1,enabled:_canFwd,child:const Text('Forward')),
+                const PopupMenuItem(value:2,child:Text('Refresh')),
+              ])
+            else if (_embedded) ...[
               IconButton(
                 tooltip: 'Back',
                 onPressed: _canBack ? () => _web!.goBack() : null,

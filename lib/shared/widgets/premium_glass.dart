@@ -48,10 +48,26 @@ class GlassTokens {
   static ColorFilter saturate(double s, {double lift = 0}) {
     const r = 0.2126, g = 0.7152, b = 0.0722;
     return ColorFilter.matrix(<double>[
-      r * (1 - s) + s, g * (1 - s), b * (1 - s), 0, lift,
-      r * (1 - s), g * (1 - s) + s, b * (1 - s), 0, lift,
-      r * (1 - s), g * (1 - s), b * (1 - s) + s, 0, lift,
-      0, 0, 0, 1, 0,
+      r * (1 - s) + s,
+      g * (1 - s),
+      b * (1 - s),
+      0,
+      lift,
+      r * (1 - s),
+      g * (1 - s) + s,
+      b * (1 - s),
+      0,
+      lift,
+      r * (1 - s),
+      g * (1 - s),
+      b * (1 - s) + s,
+      0,
+      lift,
+      0,
+      0,
+      0,
+      1,
+      0,
     ]);
   }
 
@@ -77,40 +93,33 @@ class GlassTokens {
     final boost = level == GlassLevel.thick ? 0.18 : 0.0;
     return dark
         ? [
-            const Color(0xFF1C1C1E).withValues(alpha: 0.52 + boost),
-            const Color(0xFF1C1C1E).withValues(alpha: 0.40 + boost),
+            const Color(0xFFABCCFF).withValues(alpha: 0.20 + boost),
+            const Color(0xFF799BDD).withValues(alpha: 0.09 + boost),
           ]
-        : [
-            Colors.white.withValues(alpha: 0.55 + boost),
-            Colors.white.withValues(alpha: 0.40 + boost),
-          ];
+        : [Colors.white.withValues(alpha: 0.55 + boost), Colors.white.withValues(alpha: 0.40 + boost)];
   }
 
-  static Color solid(bool dark) =>
-      dark ? const Color(0xEB1C1C1E) : const Color(0xEBFFFFFF);
+  static Color solid(bool dark) => dark ? const Color(0xFF111D36) : const Color(0xFFFFFFFF);
 
   /// Tight contact shadow plus a soft ambient one.
   static List<BoxShadow> shadows(bool dark, {bool lifted = true}) => [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: dark ? 0.30 : 0.08),
-          blurRadius: 2,
-          offset: const Offset(0, 1),
-        ),
-        if (lifted)
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.40 : 0.10),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-      ];
+    BoxShadow(
+      color: Colors.black.withValues(alpha: dark ? 0.30 : 0.08),
+      blurRadius: 2,
+      offset: const Offset(0, 1),
+    ),
+    if (lifted)
+      BoxShadow(
+        color: Colors.black.withValues(alpha: dark ? 0.40 : 0.10),
+        blurRadius: 24,
+        offset: const Offset(0, 10),
+      ),
+  ];
 
   /// Smooth iOS-style corners.
   static ShapeBorder shape(double radius, {BorderSide side = BorderSide.none}) {
     if (radius >= 999) return StadiumBorder(side: side);
-    return RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.circular(radius),
-      side: side,
-    );
+    return RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius), side: side);
   }
 }
 
@@ -148,20 +157,14 @@ class PremiumGlass extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduce = GlassTokens.reduced(context);
     final shape = GlassTokens.shape(radius);
-    final colors = reduce
-        ? [GlassTokens.solid(dark), GlassTokens.solid(dark)]
-        : GlassTokens.tint(dark, level: level);
+    final colors = reduce ? [GlassTokens.solid(dark), GlassTokens.solid(dark)] : GlassTokens.tint(dark, level: level);
 
     Widget body = CustomPaint(
       foregroundPainter: GlassRimPainter(dark: dark, radius: radius, reduced: reduce),
       child: DecoratedBox(
         decoration: ShapeDecoration(
           shape: shape,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: colors,
-          ),
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
         ),
         child: padding == null ? child : Padding(padding: padding!, child: child),
       ),
@@ -190,8 +193,7 @@ class PremiumGlass extends StatelessWidget {
 /// 1 px rim (bright top, faint bottom), a soft sheen on the top third and a
 /// light grain so large panels do not band.
 class GlassRimPainter extends CustomPainter {
-  GlassRimPainter({required this.dark, required this.radius, this.reduced = false})
-      : super(repaint: GlassGrain.image);
+  GlassRimPainter({required this.dark, required this.radius, this.reduced = false}) : super(repaint: GlassGrain.image);
 
   final bool dark;
   final double radius;

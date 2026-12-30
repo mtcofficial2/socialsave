@@ -319,7 +319,7 @@ class _FilterChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Material(
-        color: selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
+        color: selected ? scheme.primaryContainer : scheme.surfaceContainerLow.withValues(alpha:.72),
         borderRadius: AppRadii.pillAll,
         child: InkWell(
           onTap: onTap,

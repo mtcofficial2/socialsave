@@ -23,7 +23,6 @@ import 'package:social_save/features/library/library_sync.dart';
 import 'package:social_save/features/library/bundle_ui.dart';
 import 'package:social_save/features/library/device_media.dart';
 import 'package:social_save/features/library/library_catalog.dart';
-import 'package:social_save/features/library/nearby_ui.dart';
 import 'package:social_save/features/library/phone_handoff.dart';
 import 'package:social_save/features/library/session_ui.dart';
 import 'package:social_save/features/library/share_session.dart';
@@ -507,12 +506,13 @@ class _LibraryScreenV2State extends ConsumerState<LibraryScreenV2>
         ? _device.where(_matchesVideo).length
         : _vault.where(_matchesVault).length;
     final selecting = _tab == 0 && (_selectMode || _selected.isNotEmpty);
-    final vaultLocked = _tab == 1 && !unlocked;
     final look = LibraryPalette.of(context);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(bottom: false, 
-        child: Column(
+        child: LayoutBuilder(builder:(context,viewport){
+          final short=viewport.maxHeight<470;
+          final content=Column(
           children: [
             _Rise(
               index: 0,
@@ -656,7 +656,11 @@ class _LibraryScreenV2State extends ConsumerState<LibraryScreenV2>
               ),
             ),
           ],
-        ),
+        );
+          if(!short)return content;
+          return SingleChildScrollView(primary:false,child:SizedBox(
+            height:math.max(540.0,viewport.maxHeight+300),child:content));
+        }),
       ),
     );
   }
@@ -676,12 +680,12 @@ class _LibraryScreenV2State extends ConsumerState<LibraryScreenV2>
                   header: true,
                   child: Text(
                     'Library',
-                    style: TextStyle(color: look.ink, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1, height: 1.1),
+                    maxLines:1,overflow:TextOverflow.ellipsis,style: TextStyle(color: look.ink, fontSize: MediaQuery.sizeOf(context).width<300?18:30, fontWeight: FontWeight.w800, letterSpacing: -1, height: 1.1),
                   ),
                 ),
                 Text(
                   _tab == 0 ? '$count videos' : '$count private items',
-                  style: TextStyle(color: look.muted, fontSize: 13, height: 1.3),
+                  maxLines:1,overflow:TextOverflow.ellipsis,style: TextStyle(color: look.muted, fontSize: 13, height: 1.3),
                 ),
               ],
             ),
@@ -808,7 +812,7 @@ class _LibraryScreenV2State extends ConsumerState<LibraryScreenV2>
       height: 52,
       padding: const EdgeInsets.all(AppSpacing.xs),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+        color: scheme.surfaceContainerLow.withValues(alpha:LiquidGlassScope.of(context) ? .62 : 1),
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),

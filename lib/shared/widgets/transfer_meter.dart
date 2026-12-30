@@ -5,9 +5,9 @@ import 'package:social_save/shared/models/download_task.dart';
 
 /// The bar and its label consume the same immutable reading, without tweening.
 class TransferMeter extends StatelessWidget {
-  const TransferMeter({super.key, required this.task, this.detailed = false});
+  const TransferMeter({super.key, required this.task, this.detailed = false, this.ring = false});
   final DownloadTask task;
-  final bool detailed;
+  final bool detailed, ring;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +38,48 @@ class TransferMeter extends StatelessWidget {
     ];
     return LayoutBuilder(
       builder: (context, box) {
+        if (ring) {
+          final diameter = box.maxWidth.clamp(0.0, 108.0).toDouble();
+          return Column(
+            children: [
+              SizedBox.square(
+                dimension: diameter,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: CircularProgressIndicator(
+                        value: value ?? (running && !MediaQuery.disableAnimationsOf(context) ? null : 0.0),
+                        semanticsLabel: task.stageLabel,
+                        semanticsValue: percent == null ? 'Progress unavailable' : '$percent%',
+                        color: accent,
+                        strokeWidth: 7,
+                        strokeCap: StrokeCap.round,
+                        backgroundColor: colors.surfaceContainerHighest,
+                      ),
+                    ),
+                    if (saved)
+                      Icon(Icons.check_rounded, size: 40, color: accent)
+                    else if (percent != null)
+                      Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$percent%',
+                            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(task.stageLabel, textAlign: TextAlign.center, style: theme.textTheme.titleSmall),
+              for (final m in metrics) Text(m, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+            ],
+          );
+        }
         final tiny = box.maxWidth < 260;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

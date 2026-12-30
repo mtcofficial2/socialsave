@@ -16,24 +16,24 @@ import 'package:social_save/core/theme/app_tokens.dart';
 class ChatUiTokens {
   const ChatUiTokens._();
 
-  static const Color brand = Color(0xFF25D366);
-  static const Color outgoingLight = Color(0xFFD9FDD3);
-  static const Color outgoingDark = Color(0xFF005C4B);
-  static const Color incomingDark = Color(0xFF202C33);
-  static const Color canvasLight = Color(0xFFEFE7DE);
-  static const Color canvasDark = Color(0xFF0B141A);
-  static const Color textLight = Color(0xFF111B21);
+  static const Color brand = Color(0xFF69B7FF);
+  static const Color outgoingLight = Color(0xFFD7EBFF);
+  static const Color outgoingDark = Color(0xFF154EAF);
+  static const Color incomingDark = Color(0xFF203455);
+  static const Color canvasLight = Color(0xFFEAF3FF);
+  static const Color canvasDark = Color(0xFF09152B);
+  static const Color textLight = Color(0xFF101F39);
   static const Color textDark = Color(0xFFE9EDEF);
   static const Color timeLight = Color(0xFF667781);
   static const Color timeDark = Color(0xFFAEBAC1);
   static const Color linkLight = Color(0xFF027EB5);
   static const Color linkDark = Color(0xFF53BDEB);
-  static const Color fieldDark = Color(0xFF1F2C34);
-  static const Color surfaceDark = Color(0xFF111B21);
+  static const Color fieldDark = Color(0xFF1B3053);
+  static const Color surfaceDark = Color(0xFF101F39);
   static const Color lineLight = Color(0xFFE4E7EA);
   static const Color panelLight = Color(0xFFF0F2F5);
   static const Color iconMuted = Color(0xFF8696A0);
-  static const Color brandDeep = Color(0xFF008069);
+  static const Color brandDeep = Color(0xFF0752C7);
   static const Color danger = Color(0xFFE53935);
   static const Color shadowDark = Color(0x33000000);
   static const Color shadowLight = Color(0x14000000);
@@ -45,8 +45,7 @@ class ChatUiTokens {
   static const double radius = AppRadii.sm;
   static const double tightRadius = 6;
 
-  static bool dark(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark;
+  static bool dark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
 
   static Color canvas(bool dark) => dark ? canvasDark : canvasLight;
   static Color outgoing(bool dark) => dark ? outgoingDark : outgoingLight;
@@ -56,12 +55,16 @@ class ChatUiTokens {
   static Color link(bool dark) => dark ? linkDark : linkLight;
   static Color field(bool dark) => dark ? fieldDark : Colors.white;
   static Color searchFill(bool dark) => dark ? fieldDark : Colors.white;
+
   /// Sheets and cards that sit on the chat canvas.
   static Color surface(bool dark) => dark ? surfaceDark : Colors.white;
+
   /// Hairlines and dividers.
   static Color line(bool dark) => dark ? fieldDark : lineLight;
+
   /// Filled inputs and grouped panels.
   static Color panel(bool dark) => dark ? fieldDark : panelLight;
+
   /// Soft drop shadow under cards.
   static Color shadow(bool dark) => dark ? shadowDark : shadowLight;
 }
@@ -188,9 +191,7 @@ class ChatInboxFilter {
     hidden[id] = lastId < 0 ? 0 : lastId;
     archived.remove(id);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_hideKey, [
-      for (final entry in hidden.entries) '${entry.key}:${entry.value}',
-    ]);
+    await prefs.setStringList(_hideKey, [for (final entry in hidden.entries) '${entry.key}:${entry.value}']);
     await _write(_archiveKey, archived.toList());
     revision.value++;
   }
@@ -239,10 +240,7 @@ class ChatSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = ChatUiTokens.dark(context);
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(22),
-      borderSide: BorderSide.none,
-    );
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none);
     return TextField(
       controller: controller,
       focusNode: focusNode,
@@ -252,10 +250,7 @@ class ChatSearchField extends StatelessWidget {
       style: TextStyle(color: ChatUiTokens.text(dark), fontSize: 16),
       decoration: InputDecoration(
         hintText: hintText,
-        prefixIcon: Icon(
-          Icons.search_rounded,
-          color: dark ? ChatUiTokens.timeDark : ChatUiTokens.timeLight,
-        ),
+        prefixIcon: Icon(Icons.search_rounded, color: dark ? ChatUiTokens.timeDark : ChatUiTokens.timeLight),
         filled: true,
         isDense: true,
         fillColor: ChatUiTokens.panel(dark),
@@ -288,11 +283,7 @@ class ChatEmptyInbox extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Text(
             'No chats yet',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: scheme.onSurface,
-            ),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface),
           ),
           const SizedBox(height: 6),
           Text(
@@ -332,11 +323,7 @@ class ChatEmptyGroups extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Text(
             'No groups yet',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: scheme.onSurface,
-            ),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface),
           ),
           const SizedBox(height: 6),
           Text(
@@ -437,8 +424,7 @@ class _ChatListTileState extends State<ChatListTile> {
     super.dispose();
   }
 
-  bool get _isLive =>
-      ChatLive.isTyping(widget.item.id) || ChatLive.isRecording(widget.item.id);
+  bool get _isLive => ChatLive.isTyping(widget.item.id) || ChatLive.isRecording(widget.item.id);
 
   void _onLive() {
     final live = _isLive;
@@ -471,35 +457,14 @@ class _ChatListTileState extends State<ChatListTile> {
     if (box == null) return;
     final choice = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromRect(
-        global & const Size(1, 1),
-        Offset.zero & box.size,
-      ),
+      position: RelativeRect.fromRect(global & const Size(1, 1), Offset.zero & box.size),
       items: [
-        const PopupMenuItem<String>(
-          value: 'profile',
-          child: Text('View profile'),
-        ),
-        PopupMenuItem<String>(
-          value: 'mute',
-          child: Text(
-            widget.muted ? 'Unmute notifications' : 'Mute notifications',
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'download',
-          child: Text('Download photo'),
-        ),
-        PopupMenuItem<String>(
-          value: 'archive',
-          child: Text(widget.archived ? 'Unarchive' : 'Archive'),
-        ),
-        if (widget.onRename != null)
-          const PopupMenuItem<String>(value: 'rename', child: Text('Edit name')),
-        PopupMenuItem<String>(
-          value: 'pin',
-          child: Text(widget.item.pinned ? 'Unpin chat' : 'Pin chat'),
-        ),
+        const PopupMenuItem<String>(value: 'profile', child: Text('View profile')),
+        PopupMenuItem<String>(value: 'mute', child: Text(widget.muted ? 'Unmute notifications' : 'Mute notifications')),
+        const PopupMenuItem<String>(value: 'download', child: Text('Download photo')),
+        PopupMenuItem<String>(value: 'archive', child: Text(widget.archived ? 'Unarchive' : 'Archive')),
+        if (widget.onRename != null) const PopupMenuItem<String>(value: 'rename', child: Text('Edit name')),
+        PopupMenuItem<String>(value: 'pin', child: Text(widget.item.pinned ? 'Unpin chat' : 'Pin chat')),
         const PopupMenuItem<String>(value: 'unread', child: Text('Mark unread')),
         const PopupMenuItem<String>(value: 'delete', child: Text('Delete')),
       ],
@@ -533,10 +498,7 @@ class _ChatListTileState extends State<ChatListTile> {
     final baseColor = dark ? ChatUiTokens.canvasDark : scheme.surface;
     // Opaque, so the swipe actions underneath never show through.
     final rowColor = widget.selected
-        ? Color.alphaBlend(
-            ChatUiTokens.brand.withValues(alpha: dark ? 0.22 : 0.16),
-            baseColor,
-          )
+        ? Color.alphaBlend(ChatUiTokens.brand.withValues(alpha: dark ? 0.22 : 0.16), baseColor)
         : baseColor;
     final showActions = _dragging || _drag != 0;
     return SizedBox(
@@ -546,15 +508,13 @@ class _ChatListTileState extends State<ChatListTile> {
           if (showActions)
             Positioned.fill(
               child: ColoredBox(
-                color: dark ? const Color(0xFF111B21) : ChatUiTokens.panelLight,
+                color: dark ? const Color(0xFF101F39) : ChatUiTokens.panelLight,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     _SwipeAction(
                       tooltip: widget.archived ? 'Unarchive' : 'Archive',
-                      icon: widget.archived
-                          ? Icons.unarchive_outlined
-                          : Icons.archive_outlined,
+                      icon: widget.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                       color: ChatUiTokens.linkDark,
                       onPressed: () {
                         _close();
@@ -562,12 +522,8 @@ class _ChatListTileState extends State<ChatListTile> {
                       },
                     ),
                     _SwipeAction(
-                      tooltip: widget.muted
-                          ? 'Unmute notifications'
-                          : 'Mute notifications',
-                      icon: widget.muted
-                          ? Icons.notifications_off_outlined
-                          : Icons.notifications_none_rounded,
+                      tooltip: widget.muted ? 'Unmute notifications' : 'Mute notifications',
+                      icon: widget.muted ? Icons.notifications_off_outlined : Icons.notifications_none_rounded,
                       color: ChatUiTokens.iconMuted,
                       onPressed: () {
                         _close();
@@ -610,9 +566,7 @@ class _ChatListTileState extends State<ChatListTile> {
                 });
               },
               child: AnimatedContainer(
-                duration: _dragging
-                    ? Duration.zero
-                    : const Duration(milliseconds: 160),
+                duration: _dragging ? Duration.zero : const Duration(milliseconds: 160),
                 curve: Curves.easeOut,
                 transform: Matrix4.translationValues(_drag, 0, 0),
                 child: Material(
@@ -626,13 +580,10 @@ class _ChatListTileState extends State<ChatListTile> {
                       _close();
                       widget.onOpen();
                     },
-                    onSecondaryTapDown: (details) =>
-                        unawaited(_menuAt(details.globalPosition)),
+                    onSecondaryTapDown: (details) => unawaited(_menuAt(details.globalPosition)),
                     onLongPress: () {
                       final row = context.findRenderObject() as RenderBox?;
-                      final at = row == null
-                          ? Offset.zero
-                          : row.localToGlobal(row.size.center(Offset.zero));
+                      final at = row == null ? Offset.zero : row.localToGlobal(row.size.center(Offset.zero));
                       unawaited(_menuAt(at));
                     },
                     child: Stack(
@@ -652,11 +603,7 @@ class _ChatListTileState extends State<ChatListTile> {
                           bottom: 0,
                           height: 0.6,
                           child: ColoredBox(
-                            color: dark
-                                ? const Color(
-                                    0xFFAEBAC1,
-                                  ).withValues(alpha: 0.16)
-                                : ChatUiTokens.lineLight,
+                            color: dark ? const Color(0xFFAEBAC1).withValues(alpha: 0.16) : ChatUiTokens.lineLight,
                           ),
                         ),
                       ],
@@ -673,12 +620,7 @@ class _ChatListTileState extends State<ChatListTile> {
 }
 
 class _SwipeAction extends StatelessWidget {
-  const _SwipeAction({
-    required this.tooltip,
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-  });
+  const _SwipeAction({required this.tooltip, required this.icon, required this.color, required this.onPressed});
 
   final String tooltip;
   final IconData icon;
@@ -725,11 +667,7 @@ class _RowBody extends StatelessWidget {
     final unread = item.unread > 0;
     final stamp = item.lastAt == null
         ? ''
-        : chatListStamp(
-            item.lastAt!,
-            DateTime.now(),
-            TimeOfDay.fromDateTime(item.lastAt!.toLocal()).format(context),
-          );
+        : chatListStamp(item.lastAt!, DateTime.now(), TimeOfDay.fromDateTime(item.lastAt!.toLocal()).format(context));
     final draft = ChatDrafts.peek(item.id).trim();
     final recording = live && ChatLive.isRecording(item.id);
     final typing = live && !recording && ChatLive.isTyping(item.id);
@@ -791,10 +729,7 @@ class _RowBody extends StatelessWidget {
                         ),
                         TextSpan(
                           text: draft,
-                          style: TextStyle(
-                            fontStyle: FontStyle.italic,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                          style: TextStyle(fontStyle: FontStyle.italic, color: scheme.onSurfaceVariant),
                         ),
                       ],
                     ),
@@ -806,32 +741,19 @@ class _RowBody extends StatelessWidget {
                     children: [
                       if (item.lastFrom == me && item.lastStatus.isNotEmpty) ...[
                         Icon(
-                          item.lastStatus == 'sent'
-                              ? Icons.done_rounded
-                              : Icons.done_all_rounded,
+                          item.lastStatus == 'sent' ? Icons.done_rounded : Icons.done_all_rounded,
                           size: 16,
-                          color: chatTickColor(
-                            item.lastStatus,
-                            dark: ChatUiTokens.dark(context),
-                          ),
+                          color: chatTickColor(item.lastStatus, dark: ChatUiTokens.dark(context)),
                         ),
                         const SizedBox(width: AppSpacing.xs),
                       ],
                       if (voice)
-                        Icon(
-                          Icons.mic_rounded,
-                          size: 16,
-                          color: unread
-                              ? scheme.onSurface
-                              : scheme.onSurfaceVariant,
-                        ),
+                        Icon(Icons.mic_rounded, size: 16, color: unread ? scheme.onSurface : scheme.onSurfaceVariant),
                       if (photo)
                         Icon(
                           Icons.photo_outlined,
                           size: 16,
-                          color: unread
-                              ? scheme.onSurface
-                              : scheme.onSurfaceVariant,
+                          color: unread ? scheme.onSurface : scheme.onSurfaceVariant,
                         ),
                       if (voice || photo) const SizedBox(width: AppSpacing.xs),
                       Expanded(
@@ -842,12 +764,8 @@ class _RowBody extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 14,
                             height: 1.2,
-                            color: unread
-                                ? scheme.onSurface
-                                : scheme.onSurfaceVariant,
-                            fontWeight: unread
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                            color: unread ? scheme.onSurface : scheme.onSurfaceVariant,
+                            fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
                           ),
                         ),
                       ),
@@ -867,26 +785,17 @@ class _RowBody extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
-                    color: unread
-                        ? ChatUiTokens.brand
-                        : scheme.onSurfaceVariant,
+                    color: unread ? ChatUiTokens.brand : scheme.onSurfaceVariant,
                   ),
                 ),
               if (muted) ...[
                 if (stamp.isNotEmpty) const SizedBox(height: AppSpacing.xs),
                 Tooltip(
                   message: 'Notifications muted',
-                  child: Icon(
-                    Icons.notifications_off_rounded,
-                    size: 16,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  child: Icon(Icons.notifications_off_rounded, size: 16, color: scheme.onSurfaceVariant),
                 ),
               ],
-              if (unread) ...[
-                const SizedBox(height: 6),
-                _CountBadge(count: item.unread),
-              ],
+              if (unread) ...[const SizedBox(height: 6), _CountBadge(count: item.unread)],
             ],
           ),
         ],
@@ -907,17 +816,10 @@ class _CountBadge extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: ChatUiTokens.brand,
-        borderRadius: BorderRadius.all(Radius.circular(12)),
-      ),
+      decoration: const BoxDecoration(color: ChatUiTokens.brand, borderRadius: BorderRadius.all(Radius.circular(12))),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -944,6 +846,7 @@ class ChatComposer extends StatelessWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
+
   /// The on-screen Send key. A computer leaves this off so Shift+Enter
   /// can stay a new line while the Enter key is handled separately.
   final bool imeSends;
@@ -971,15 +874,8 @@ class ChatComposer extends StatelessWidget {
             IconButton(
               tooltip: 'Attach',
               onPressed: onAttach,
-              icon: Icon(
-                Icons.add_rounded,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                size: 26,
-              ),
-              style: IconButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                fixedSize: const Size(48, 48),
-              ),
+              icon: Icon(Icons.add_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant, size: 26),
+              style: IconButton.styleFrom(minimumSize: const Size(48, 48), fixedSize: const Size(48, 48)),
             ),
             Expanded(
               child: DecoratedBox(
@@ -999,15 +895,9 @@ class ChatComposer extends StatelessWidget {
                           onChanged: onChanged,
                           minLines: 1,
                           maxLines: 5,
-                          textInputAction: imeSends
-                              ? TextInputAction.send
-                              : TextInputAction.newline,
+                          textInputAction: imeSends ? TextInputAction.send : TextInputAction.newline,
                           onSubmitted: imeSends ? (_) => onSend() : null,
-                          style: TextStyle(
-                            fontSize: 16,
-                            height: 1.25,
-                            color: ChatUiTokens.text(dark),
-                          ),
+                          style: TextStyle(fontSize: 16, height: 1.25, color: ChatUiTokens.text(dark)),
                           decoration: const InputDecoration(
                             hintText: 'Message',
                             filled: false,
@@ -1026,10 +916,7 @@ class ChatComposer extends StatelessWidget {
                     IconButton(
                       tooltip: 'Emoji',
                       onPressed: onEmoji,
-                      icon: Icon(
-                        Icons.emoji_emotions_outlined,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                      icon: Icon(Icons.emoji_emotions_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -1049,24 +936,24 @@ class ChatComposer extends StatelessWidget {
                     )
                   : showMic
                   ? onMicHoldStart == null
-                  ? _RoundButton(
-                      key: const ValueKey('mic'),
-                      tooltip: 'Voice note',
-                      icon: Icons.mic_rounded,
-                      onPressed: onMic,
-                    )
-                  : GestureDetector(
-                      key: const ValueKey('mic-hold'),
-                      onTap: onMic,
-                      onLongPressStart: onMicHoldStart,
-                      onLongPressMoveUpdate: onMicHoldMove,
-                      onLongPressEnd: onMicHoldEnd,
-                      child: const SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Icon(Icons.mic_rounded, color: ChatUiTokens.brand),
-                      ),
-                    )
+                        ? _RoundButton(
+                            key: const ValueKey('mic'),
+                            tooltip: 'Voice note',
+                            icon: Icons.mic_rounded,
+                            onPressed: onMic,
+                          )
+                        : GestureDetector(
+                            key: const ValueKey('mic-hold'),
+                            onTap: onMic,
+                            onLongPressStart: onMicHoldStart,
+                            onLongPressMoveUpdate: onMicHoldMove,
+                            onLongPressEnd: onMicHoldEnd,
+                            child: const SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Icon(Icons.mic_rounded, color: ChatUiTokens.brand),
+                            ),
+                          )
                   : const SizedBox(width: 48, height: 48),
             ),
           ],
@@ -1086,17 +973,13 @@ class ChatActivityLine extends StatefulWidget {
   State<ChatActivityLine> createState() => _ChatActivityLineState();
 }
 
-class _ChatActivityLineState extends State<ChatActivityLine>
-    with SingleTickerProviderStateMixin {
+class _ChatActivityLineState extends State<ChatActivityLine> with SingleTickerProviderStateMixin {
   late final AnimationController _dots;
 
   @override
   void initState() {
     super.initState();
-    _dots = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat();
+    _dots = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
   }
 
   @override
@@ -1130,12 +1013,7 @@ class _ChatActivityLineState extends State<ChatActivityLine>
 }
 
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({
-    super.key,
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
+  const _RoundButton({super.key, required this.tooltip, required this.icon, required this.onPressed});
 
   final String tooltip;
   final IconData icon;
@@ -1169,9 +1047,7 @@ class ChatDownChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = count > 99 ? '99+' : '$count';
     return Material(
-      color: ChatUiTokens.dark(context)
-          ? ChatUiTokens.incomingDark
-          : Colors.white,
+      color: ChatUiTokens.dark(context) ? ChatUiTokens.incomingDark : Colors.white,
       elevation: 2,
       shadowColor: const Color(0x33000000),
       shape: const StadiumBorder(),
@@ -1183,16 +1059,10 @@ class ChatDownChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: ChatUiTokens.brand,
-              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, color: ChatUiTokens.brand),
               Text(
                 label,
-                style: const TextStyle(
-                  color: ChatUiTokens.brand,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: const TextStyle(color: ChatUiTokens.brand, fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -1282,10 +1152,12 @@ class ChatTapText extends StatelessWidget {
         break;
       }
       if (at > cursor) spans.add(TextSpan(text: text.substring(cursor, at), style: style));
-      spans.add(TextSpan(
-        text: text.substring(at, at + look.length),
-        style: style.copyWith(backgroundColor: const Color(0xFFFFF59D), color: const Color(0xFF111B21)),
-      ));
+      spans.add(
+        TextSpan(
+          text: text.substring(at, at + look.length),
+          style: style.copyWith(backgroundColor: const Color(0xFFFFF59D), color: const Color(0xFF101F39)),
+        ),
+      );
       cursor = at + look.length;
     }
     return spans;
@@ -1295,11 +1167,7 @@ class ChatTapText extends StatelessWidget {
   Widget build(BuildContext context) {
     final base = style ?? TextStyle(fontSize: 15.5, height: 1.3, color: color);
     final tapColor = linkColor ?? color;
-    final tapStyle = base.copyWith(
-      color: tapColor,
-      decoration: TextDecoration.underline,
-      decorationColor: tapColor,
-    );
+    final tapStyle = base.copyWith(color: tapColor, decoration: TextDecoration.underline, decorationColor: tapColor);
     final pieces = chatTextPieces(text, links);
     return Text.rich(
       TextSpan(
@@ -1346,20 +1214,14 @@ class ChatDayPill extends StatelessWidget {
       child: Center(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: (dark ? ChatUiTokens.incomingDark : Colors.white).withValues(
-              alpha: 0.92,
-            ),
+            color: (dark ? ChatUiTokens.incomingDark : Colors.white).withValues(alpha: 0.92),
             borderRadius: AppRadii.mdAll,
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 5),
             child: Text(
               label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: ChatUiTokens.time(dark),
-              ),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ChatUiTokens.time(dark)),
             ),
           ),
         ),

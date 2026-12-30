@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -333,16 +334,14 @@ class _AppShareScreenState extends State<AppShareScreen> {
                     top: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                      child: Row(
+                      child: Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            child: Text(
+                          Text(
                               '${picked.length} ${picked.length == 1 ? 'app' : 'apps'} · ${sizeLabel(pickedBytes)}',
                               style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
                             ),
-                          ),
                           FilledButton.icon(
-                            key: const ValueKey('app-send'),
+                            key: const ValueKey('app-send'),style:glassAction(context),
                             onPressed: () => _send(shown),
                             icon: const Icon(Icons.send_rounded),
                             label: Text(widget.device == null ? 'Send' : 'Send to ${widget.device!.name}'),

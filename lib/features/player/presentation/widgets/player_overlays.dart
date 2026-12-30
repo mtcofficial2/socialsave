@@ -42,7 +42,7 @@ class PlayerGlassSheet extends StatelessWidget {
             constraints: BoxConstraints(maxHeight: maxH),
             decoration: BoxDecoration(
               // 1.0.45: follows the theme (was always dark glass).
-              color: dark ? const Color(0xE60F1014) : cs.surfaceContainerLow.withValues(alpha: 0.97),
+              color: dark ? const Color(0xED0C1934) : cs.surfaceContainerLow.withValues(alpha: 0.97),
               border: Border(top: BorderSide(color: dark ? Colors.white.withValues(alpha: 0.14) : cs.outlineVariant.withValues(alpha: 0.7))),
             ),
             child: Column(

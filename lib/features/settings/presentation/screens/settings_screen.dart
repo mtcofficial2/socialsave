@@ -131,7 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ListTile(
                 key: const ValueKey('settings-trusted'),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.verified_user_rounded),
+                leading:MediaQuery.sizeOf(context).width<300?null:const Icon(Icons.verified_user_rounded),
                 title: const Text('Trusted devices'),
                 subtitle: const Text('See and revoke devices that can send without asking'),
                 trailing: const Icon(Icons.chevron_right_rounded),
@@ -787,9 +787,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(width: AppSpacing.sm),
           Flexible(
             child: Text(
-              wide ? title : title.toUpperCase(),
+              title,
               style: TextStyle(
-                fontSize: wide ? 13 : 12,
+                fontSize: wide ? 17 : 16,
                 fontWeight: FontWeight.w700,
                 letterSpacing: wide ? -0.1 : 0.6,
                 color: scheme.primary,

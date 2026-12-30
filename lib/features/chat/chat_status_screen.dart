@@ -261,9 +261,9 @@ class _ChatStatusScreenState extends State<ChatStatusScreen> {
           .compareTo(others[a]!.map((n) => n.at).reduce((x, y) => x.isAfter(y) ? x : y)));
     final latest = mine.isEmpty ? null : mine.first;
     return Scaffold(
-      backgroundColor: ChatUiTokens.canvas(dark),
+      backgroundColor: ChatUiTokens.canvas(dark).withValues(alpha:.68),
       appBar: AppBar(
-        backgroundColor: ChatUiTokens.canvas(dark),
+        backgroundColor: ChatUiTokens.canvas(dark).withValues(alpha:.68),
         title: const Text('Status'),
       ),
       body: _loading

@@ -61,5 +61,11 @@ void main() {
     expect(find.text('Music'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    for(final viewport in const [Size(176,210),Size(320,640),Size(1280,720)]){
+      tester.view.physicalSize=viewport;
+      await tester.pump();
+      expect(find.text('Save a video'),findsOneWidget);
+      expect(tester.takeException(), isNull,reason:'Layout at $viewport');
+    }
   });
 }

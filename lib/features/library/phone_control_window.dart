@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/glass.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -52,7 +53,9 @@ class PhoneControlApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
       ),
-      home: const Scaffold(body: PhoneControlSheet(windowed: true)),
+      home: const Stack(fit:StackFit.expand,children:[
+        GlassBackground(),Scaffold(backgroundColor:Colors.transparent,body:PhoneControlSheet(windowed:true)),
+      ]),
     );
   }
 }

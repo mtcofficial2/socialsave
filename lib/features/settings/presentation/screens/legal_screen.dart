@@ -24,7 +24,7 @@ class LegalScreen extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           final blocks = _parse(snapshot.data!);
-          return ListView.builder(
+          return SelectionArea(child:ListView.builder(
             padding: pagePadding(context, top: 8, bottom: 40, maxWidth: 720),
             itemCount: blocks.length,
             itemBuilder: (context, index) {
@@ -74,7 +74,7 @@ class LegalScreen extends StatelessWidget {
                       block.text,
                       textAlign: TextAlign.start,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 16,
                         height: 1.55,
                         color: scheme.onSurface,
                       ),
@@ -107,7 +107,7 @@ class LegalScreen extends StatelessWidget {
                                     child: Text(
                                       item,
                                       style: TextStyle(
-                                        fontSize: 15,
+                                        fontSize: 16,
                                         height: 1.55,
                                         color: scheme.onSurface,
                                       ),
@@ -122,7 +122,7 @@ class LegalScreen extends StatelessWidget {
                   );
               }
             },
-          );
+          ));
         },
       ),
     );

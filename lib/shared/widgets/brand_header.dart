@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:social_save/shared/widgets/app_logo.dart';
 import 'package:social_save/shared/widgets/liquid_glass.dart';
@@ -111,7 +112,8 @@ class StitchNavBar extends StatelessWidget {
     final inset = MediaQuery.paddingOf(context).bottom;
     final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
-    if (size.width < 410 || size.height <= 350 || MediaQuery.textScalerOf(context).scale(12) > 14) {
+    final glass = !GlassTokens.reduced(context);
+    if (glass || size.width < 410 || size.height <= 350 || MediaQuery.textScalerOf(context).scale(12) > 14) {
       final small = size.width < 264;
       Widget tab(int i) {
         final selected = i == index;
@@ -127,36 +129,58 @@ class StitchNavBar extends StatelessWidget {
             onPressed: () => onSelect(i),
             style: IconButton.styleFrom(
               minimumSize: const Size.square(48),
-              backgroundColor: selected ? scheme.primaryContainer : null,
+              backgroundColor: selected ? (glass ? const Color(0xff0752ea) : scheme.primaryContainer) : null,
               foregroundColor: selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
             ),
-            icon: Badge(isLabelVisible: count > 0, child: Icon(selected ? _tabs[i].$2 : _tabs[i].$1)),
+            icon: Badge(
+              isLabelVisible: count > 0,
+              child: glass
+                  ? SvgPicture.asset(
+                      'assets/brand/glass_${_tabs[i].$3.toLowerCase()}.svg',
+                      excludeFromSemantics: true,
+                      colorFilter: ColorFilter.mode(selected ? Colors.white : scheme.onSurface, BlendMode.srcIn),
+                    )
+                  : Icon(selected ? _tabs[i].$2 : _tabs[i].$1),
+            ),
           ),
         );
       }
 
+      final bar = Material(
+        color: glass ? Colors.transparent : scheme.surface,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            if (!small)
+              for (var i = 0; i < _tabs.length; i++) tab(i)
+            else ...[
+              if (size.width >= 158) tab(0),
+              tab(2),
+              PopupMenuButton<int>(
+                tooltip: 'All sections',
+                icon: Badge(isLabelVisible: moreBadge > 0, child: const Icon(Icons.menu_rounded)),
+                onSelected: onSelect,
+                itemBuilder: (_) => [
+                  for (var i = 0; i < _tabs.length; i++) PopupMenuItem(value: i, child: Text(_tabs[i].$3)),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+      final compact = small || size.height <= 350;
       return SafeArea(
         top: false,
-        child: Material(
-          color: scheme.surface,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              if (!small)
-                for (var i = 0; i < _tabs.length; i++) tab(i)
-              else ...[
-                if (size.width >= 158) tab(0),
-                tab(2),
-                PopupMenuButton<int>(
-                  tooltip: 'All sections',
-                  icon: Badge(isLabelVisible: moreBadge > 0, child: const Icon(Icons.menu_rounded)),
-                  onSelected: onSelect,
-                  itemBuilder: (_) => [
-                    for (var i = 0; i < _tabs.length; i++) PopupMenuItem(value: i, child: Text(_tabs[i].$3)),
-                  ],
-                ),
-              ],
-            ],
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(small ? 0 : 10, 0, small ? 0 : 10, compact ? 0 : 12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: PremiumGlass(
+              radius: 32,
+              blur: glass,
+              padding: EdgeInsets.symmetric(vertical: compact ? 0 : 6),
+              child: bar,
+            ),
           ),
         ),
       );

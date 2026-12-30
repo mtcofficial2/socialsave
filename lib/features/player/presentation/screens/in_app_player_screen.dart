@@ -3370,7 +3370,7 @@ class _InAppPlayerScreenState extends ConsumerState<InAppPlayerScreen>
         }
       },
       child: Scaffold(
-        backgroundColor: themedPage ? cs.surface : Colors.black,
+        backgroundColor: themedPage ? cs.surface.withValues(alpha:.76) : Colors.black,
         body: MouseRegion(
           // PC full screen: the cursor hides with the controls.
           cursor: DesktopSupport.isWindows && _fs && !_chrome && !_overControls

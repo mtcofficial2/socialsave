@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/page_layout.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -112,7 +113,7 @@ class _BackgroundDetectScreenState extends ConsumerState<BackgroundDetectScreen>
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          padding: pagePadding(context,top:8,bottom:40,maxWidth:720),
           children: [
             Row(children: [
               IconButton(tooltip: 'Back', onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back_rounded)),

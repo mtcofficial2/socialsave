@@ -41,6 +41,11 @@ void main() {
     expect(find.text('Search by title'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    tester.view.physicalSize=const Size(200,220);
+    await tester.pump();
+    expect(tester.takeException(),isNull);
+    tester.view.physicalSize=const Size(390,844);
+    await tester.pump();
     await tester.tap(find.text('Vault'));
     await tester.pump();
     expect(find.text('Create PIN'), findsOneWidget);

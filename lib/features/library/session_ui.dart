@@ -1109,7 +1109,7 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
                   if (peer != null && peer.older) _updateBanner(context, peer),
                   if (peer != null && _exempt == false && SessionKeepAlive.supported)
                     Material(
-                      color: scheme.surfaceContainerHigh,
+                      color: scheme.surfaceContainerHigh.withValues(alpha:.86),
                       child: ListTile(
                         dense: true,
                         leading: const Icon(Icons.battery_alert_rounded),

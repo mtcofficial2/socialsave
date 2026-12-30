@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'package:social_save/shared/widgets/premium_glass.dart';
@@ -11,78 +12,45 @@ class GlassBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 840;
+    final reduced = GlassTokens.reduced(context);
+    if (reduced) return ColoredBox(color: Theme.of(context).colorScheme.surface);
     GlassGrain.ensure();
-    // Drawn once and reused: nothing in here animates.
+    final horizon = (size.width * 204 / 352).clamp(0.0, size.height * (wide ? 0.55 : .42)).toDouble();
     return RepaintBoundary(
       child: DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? wide
-                  ? const [Color(0xFF0A1020), Color(0xFF070B14), Color(0xFF0C1428)]
-                  : const [Color(0xFF0B1220), Color(0xFF070B14), Color(0xFF10182C)]
-              : const [Color(0xFFF4F7FC), Color(0xFFE7F0FA), Color(0xFFF7F4EF)],
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark ? const [Color(0xff0e2049), Color(0xff050b19)] : const [Color(0xffd9eaff), Color(0xfff7faff)],
+          ),
         ),
-      ),
-      child: Stack(
-        children: [
-          _Glow(top: wide ? -200 : -120, left: wide ? 80 : -90, size: wide ? 620 : 360, color: const Color(0x883B82F6)),
-          _Glow(top: wide ? -60 : 120, right: wide ? -40 : -110, size: wide ? 540 : 400, color: const Color(0x7738BDF8)),
-          _Glow(bottom: wide ? -160 : -80, left: wide ? 200 : -40, size: wide ? 480 : 360, color: const Color(0x664C6EF5)),
-          _Glow(bottom: 20, right: -60, size: wide ? 380 : 300, color: const Color(0x552563EB)),
-        ],
-      ),
-    ),
-    );
-  }
-}
-
-class _Glow extends StatelessWidget {
-  const _Glow({
-    required this.size,
-    required this.color,
-    this.top,
-    this.left,
-    this.right,
-    this.bottom,
-  });
-
-  final double size;
-  final Color color;
-  final double? top;
-  final double? left;
-  final double? right;
-  final double? bottom;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Positioned(
-      top: top,
-      left: left,
-      right: right,
-      bottom: bottom,
-      child: IgnorePointer(
-        child: SizedBox(
-          width: size,
-          height: size,
-          // A radial fade is far cheaper than a blurred box shadow.
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  color.withValues(alpha: dark ? 0.16 : color.a * 0.72),
-                  color.withValues(alpha: dark ? 0.06 : color.a * 0.28),
-                  color.withValues(alpha: 0),
-                ],
-                stops: const [0.0, 0.45, 1.0],
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              top: -64,
+              right: wide ? size.width * .04 : -160,
+              child: Opacity(
+                opacity: dark ? 0.68 : .22,
+                // flutter_svg skips the exported Gaussian filter. Blur this static layer once.
+                child: ImageFiltered(imageFilter:GlassTokens.blur(36),
+                  child: SvgPicture.asset('assets/brand/glass_azure.svg', excludeFromSemantics: true)),
               ),
             ),
-          ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: horizon,
+              child: Opacity(
+                opacity: dark ? 1 : .17,
+                child: SvgPicture.asset('assets/brand/glass_horizon.svg', fit: BoxFit.fill, excludeFromSemantics: true),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -92,13 +60,7 @@ class _Glow extends StatelessWidget {
 /// Frosted panel. [blur] is for the tab bar and the main paste card.
 /// Lists use the same rim and tint without a backdrop blur, so scrolling stays smooth.
 class Glass extends StatelessWidget {
-  const Glass({
-    super.key,
-    required this.child,
-    this.borderRadius = 28,
-    this.padding,
-    this.blur = false,
-  });
+  const Glass({super.key, required this.child, this.borderRadius = 28, this.padding, this.blur = false});
 
   final Widget child;
   final double borderRadius;
@@ -109,13 +71,7 @@ class Glass extends StatelessWidget {
   Widget build(BuildContext context) {
     // 1.0.49: one premium glass for every panel. Lists keep blur off so
     // scrolling stays smooth; they get the same tint, rim and shadow.
-    return PremiumGlass(
-      radius: borderRadius,
-      blur: blur,
-      padding: padding,
-      lifted: blur,
-      child: child,
-    );
+    return PremiumGlass(radius: borderRadius, blur: blur, padding: padding, lifted: blur, child: child);
   }
 }
 
@@ -140,10 +96,7 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget glass = Glass(
-      blur: blur,
-      child: child ?? const SizedBox.shrink(),
-    );
+    Widget glass = Glass(blur: blur, child: child ?? const SizedBox.shrink());
     if (onTap != null) glass = GlassPress(onTap: onTap!, child: glass);
     if (margin == null) return glass;
     return Padding(padding: margin!, child: glass);

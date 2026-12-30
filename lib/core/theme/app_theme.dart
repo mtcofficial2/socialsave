@@ -8,19 +8,25 @@ import 'package:social_save/shared/widgets/liquid_glass.dart';
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData light({
-    String fontFamily = 'Inter',
-    ColorScheme? colorScheme,
-    bool liquidGlass = true,
-  }) =>
+  static ThemeData light({String fontFamily = 'Inter', ColorScheme? colorScheme, bool liquidGlass = true}) =>
       _theme(colorScheme ?? AppColors.lightScheme(), fontFamily, liquidGlass);
 
-  static ThemeData dark({
-    String fontFamily = 'Inter',
-    ColorScheme? colorScheme,
-    bool liquidGlass = true,
-  }) =>
-      _theme(colorScheme ?? AppColors.darkScheme(), fontFamily, liquidGlass);
+  static ThemeData dark({String fontFamily = 'Inter', ColorScheme? colorScheme, bool liquidGlass = true}) => _theme(
+    colorScheme ??
+        (liquidGlass
+            ? AppColors.darkScheme().copyWith(
+                surface: const Color(0xff0c1730),
+                onSurface: const Color(0xfff6faff),
+                onSurfaceVariant: const Color(0xffbdcce6),
+                surfaceContainer: const Color(0xff1a2c4c),
+                surfaceContainerLow: const Color(0xff142441),
+                surfaceContainerHigh: const Color(0xff203456),
+                surfaceContainerHighest: const Color(0xff2b4267),
+              )
+            : AppColors.darkScheme()),
+    fontFamily,
+    liquidGlass,
+  );
 
   static ThemeData _theme(ColorScheme scheme, String fontFamily, bool liquidGlass) {
     final base = ThemeData(
@@ -31,25 +37,15 @@ class AppTheme {
     );
     final sourced = _textTheme(base.textTheme, fontFamily);
     final text = sourced
-        .apply(
-          bodyColor: scheme.onSurface,
-          displayColor: scheme.onSurface,
-        )
+        .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface)
         .copyWith(
           headlineMedium: sourced.headlineMedium?.copyWith(
             fontWeight: FontWeight.w800,
             letterSpacing: -0.8,
             height: 1.08,
           ),
-          titleLarge: sourced.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.45,
-          ),
-          bodySmall: sourced.bodySmall?.copyWith(
-            fontSize: 13,
-            height: 1.4,
-            color: scheme.onSurfaceVariant,
-          ),
+          titleLarge: sourced.titleLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.45),
+          bodySmall: sourced.bodySmall?.copyWith(fontSize: 13, height: 1.4, color: scheme.onSurfaceVariant),
           labelSmall: sourced.labelSmall?.copyWith(
             fontSize: 12,
             height: 1.3,
@@ -89,7 +85,7 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: scheme.surfaceContainerLow,
+        color: liquidGlass ? scheme.surfaceContainerLow.withValues(alpha: .76) : scheme.surfaceContainerLow,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
@@ -99,7 +95,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainer,
+        fillColor: liquidGlass ? scheme.surfaceContainer.withValues(alpha: .62) : scheme.surfaceContainer,
         hintStyle: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -152,9 +148,7 @@ class AppTheme {
               )
             : FilledButton.styleFrom(
                 minimumSize: const Size(64, 48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 textStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, fontSize: 15),
               ),
       ),
@@ -163,9 +157,7 @@ class AppTheme {
           minimumSize: const Size(48, 48),
           foregroundColor: scheme.onSurface,
           side: BorderSide(color: scheme.outlineVariant),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
@@ -242,9 +234,7 @@ class AppTheme {
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
                 side: _rim(scheme),
               )
-            : const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              ),
+            : const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: liquidGlass ? _thickGlass(scheme) : scheme.surfaceContainer,
@@ -269,9 +259,7 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return scheme.onPrimary;
-          return scheme.brightness == Brightness.dark
-              ? scheme.outlineVariant
-              : Colors.white;
+          return scheme.brightness == Brightness.dark ? scheme.outlineVariant : Colors.white;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return scheme.primary;
@@ -286,16 +274,15 @@ class AppTheme {
   }
 
   /// Near-opaque neutral glass for dialogs, sheets and menus.
-  static Color _thickGlass(ColorScheme scheme) => scheme.brightness == Brightness.dark
-      ? const Color(0xF01C1C1E)
-      : const Color(0xF2FFFFFF);
+  static Color _thickGlass(ColorScheme scheme) =>
+      scheme.brightness == Brightness.dark ? const Color(0xF01C1C1E) : const Color(0xF2FFFFFF);
 
   static BorderSide _rim(ColorScheme scheme) => BorderSide(
-        width: 1,
-        color: scheme.brightness == Brightness.dark
-            ? Colors.white.withValues(alpha: 0.10)
-            : Colors.white.withValues(alpha: 0.9),
-      );
+    width: 1,
+    color: scheme.brightness == Brightness.dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.9),
+  );
 
   static TextTheme _textTheme(TextTheme base, String fontFamily) {
     try {

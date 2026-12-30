@@ -79,13 +79,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget _slide(IconData icon, String title, String body, {Widget? extra}) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.all(28),
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).shortestSide<300?8:28),
       child: Center(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 84, color: scheme.primary),
+              Icon(icon, size: MediaQuery.sizeOf(context).shortestSide<300?38:84, color: scheme.primary),
               const SizedBox(height: 24),
               Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
@@ -162,7 +162,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                  style: glassAction(context).copyWith(minimumSize:const WidgetStatePropertyAll(Size(0,52))),
                   onPressed: last ? _finish : () => _page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
                   child: Text(last ? 'Get started' : 'Next'),
                 ),

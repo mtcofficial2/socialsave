@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/page_layout.dart';
 // The web build's Library, Vault and player. Videos saved from this browser
 // live in IndexedDB (see web_saver_web.dart); titles, favourites, notes,
 // collections and the Vault flag live in shared preferences.
@@ -455,7 +456,7 @@ class _WebLibraryScreenState extends ConsumerState<WebLibraryScreen> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          padding: pagePadding(context,top:8,bottom:24+MediaQuery.paddingOf(context).bottom),
           children: [
             Row(
               children: [

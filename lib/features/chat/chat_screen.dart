@@ -990,7 +990,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ? ChatUiTokens.canvasDark
         : Theme.of(context).colorScheme.surface;
     return Scaffold(
-      backgroundColor: ground,
+      backgroundColor: ground.withValues(alpha:.58),
       body: Row(
         children: [
           SizedBox(width: 380, child: list),
@@ -1909,7 +1909,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final chatUnread = _sectionUnread(false);
     final groupUnread = _sectionUnread(true);
     return Scaffold(
-      backgroundColor: ground,
+      backgroundColor: ground.withValues(alpha:.48),
       appBar: AppBar(
         title: Text(_tabTitle),
         titleTextStyle: TextStyle(

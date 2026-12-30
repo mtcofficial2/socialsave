@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:social_save/shared/widgets/glass.dart';
 import 'package:go_router/go_router.dart';
 import 'package:social_save/core/theme/app_tokens.dart';
 import 'package:social_save/features/chat/chat_history.dart';
@@ -104,7 +105,7 @@ class _MoreTile extends StatelessWidget {
             ? '${entry.title}, $unread unread. ${entry.subtitle}'
             : '${entry.title}. ${entry.subtitle}',
         excludeSemantics: true,
-        child: Card(
+        child: GlassCard(
           key: entry.key,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -113,7 +114,7 @@ class _MoreTile extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Row(
                 children: [
-                  Container(
+                  if(MediaQuery.sizeOf(context).width>=290)...[Container(
                     width: 48,
                     height: 48,
                     decoration: BoxDecoration(
@@ -122,7 +123,7 @@ class _MoreTile extends StatelessWidget {
                     ),
                     child: Icon(entry.icon, color: scheme.primary),
                   ),
-                  const SizedBox(width: AppSpacing.lg),
+                  const SizedBox(width: AppSpacing.lg)],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

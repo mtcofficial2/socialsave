@@ -1,3 +1,5 @@
+import 'package:social_save/shared/widgets/glass.dart';
+import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
@@ -318,6 +320,8 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
         ),
       ),
       const SizedBox(height: AppSpacing.sm),
+      const _RecentSection(),
+      const SizedBox(height:20),
       const FavoriteCreatorsRow(),
       _wakingRow(scheme),
     ];
@@ -334,11 +338,14 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
           padding: EdgeInsets.fromLTRB(gutter, 0, gutter, math.max(120, 32 + MediaQuery.paddingOf(context).bottom)),
           children: [
             _header(context),
+            if (MediaQuery.sizeOf(context).width < 300) ...[
+              FilledButton(style: glassAction(context), onPressed: _paste, child: const Text('Paste link')),
+              const SizedBox(height: 12),
+            ],
             const UpdateCard(),
             ..._primary(context),
             const SaveQueueSection(),
             const SizedBox(height: 28),
-            const _RecentSection(),
             const SizedBox(height: 20),
             const _HomeTools(),
             const SizedBox(height: 28),
@@ -353,42 +360,25 @@ class _HomeScreenV2State extends ConsumerState<HomeScreenV2> with WidgetsBinding
   }
 
   Widget _wide(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(36, 8, 36, 24),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 6,
-            child: ListView(
-              padding: const EdgeInsets.only(right: 8, bottom: 16),
-              children: [
-                _header(context),
-                const UpdateCard(),
-                ..._primary(context),
-                const SaveQueueSection(),
-                const SizedBox(height: AppSpacing.xl),
-                const ComplianceNotice(compact: true),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xxl),
-          Expanded(
-            flex: 5,
-            child: ListView(
-              padding: const EdgeInsets.only(top: 28, bottom: 16),
-              children: [
-                const _RecentSection(),
-                const SizedBox(height: 20),
-                const _HomeTools(),
-                const SizedBox(height: 28),
-                const SupportedPlatformsSection(),
-                SizedBox(height: scheme.brightness == Brightness.dark ? 8 : 4),
-              ],
-            ),
-          ),
-        ],
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1240),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(36, 12, 36, 40),
+          children: [
+            _header(context),
+            const UpdateCard(),
+            ..._primary(context),
+            const SaveQueueSection(),
+            const SizedBox(height: 20),
+            const SizedBox(height: 22),
+            const _HomeTools(),
+            const SizedBox(height: 24),
+            const SupportedPlatformsSection(),
+            const SizedBox(height: 20),
+            const ComplianceNotice(compact: true),
+          ],
+        ),
       ),
     );
   }
@@ -545,7 +535,7 @@ class _QuickItem {
 BoxDecoration _softPanel(ColorScheme scheme, {Color? glow}) {
   final dark = scheme.brightness == Brightness.dark;
   return BoxDecoration(
-    color: dark ? scheme.surfaceContainerLow : const Color(0xF8FFFFFF),
+    color: dark ? const Color(0x263e76cc) : const Color(0xcaffffff),
     borderRadius: BorderRadius.circular(22),
     border: Border.all(color: dark ? Colors.white.withValues(alpha: 0.07) : scheme.outline.withValues(alpha: 0.85)),
     boxShadow: [
@@ -677,16 +667,17 @@ class _RecentSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Semantics(
               header: true,
               child: const Text(
-                'Recent',
+                'Recent saves',
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
               ),
             ),
-            const Spacer(),
             TextButton(
               onPressed: () => context.go('/downloads'),
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
@@ -718,14 +709,35 @@ class _RecentSection extends ConsumerWidget {
             ),
           )
         else
-          for (final r in recent) _RecentCard(record: r),
+          LayoutBuilder(
+            builder: (context, box) {
+              final cols = box.maxWidth >= 1050
+                  ? 4
+                  : box.maxWidth >= 760
+                  ? 3
+                  : box.maxWidth >= 520
+                  ? 2
+                  : 1;
+              return Wrap(
+                spacing: 16,
+                children: [
+                  for (final r in recent)
+                    SizedBox(
+                      width: (box.maxWidth - 16 * (cols - 1)) / cols,
+                      child: _RecentCard(record: r, poster: cols > 1 || box.maxWidth < 245),
+                    ),
+                ],
+              );
+            },
+          ),
       ],
     );
   }
 }
 
 class _RecentCard extends ConsumerWidget {
-  const _RecentCard({required this.record});
+  const _RecentCard({required this.record, required this.poster});
+  final bool poster;
   final DownloadRecord record;
 
   @override
@@ -733,6 +745,51 @@ class _RecentCard extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final fmt = ref.watch(formattersProvider);
     final size = record.fileSize != null ? fmt.bytes(record.fileSize) : '';
+    if (poster) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: GlassCard(
+          child: InkWell(
+            onTap: () => context.push('/downloads/${record.id}'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: VideoThumbnail(
+                    url: record.thumbnailUrl,
+                    durationSeconds: record.durationSeconds,
+                    height: 150,
+                    borderRadius: 16,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        record.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [record.platform.displayName, ?record.quality, if (size.isNotEmpty) size].join('  /  '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final meta = [record.platform.displayName, ?record.quality, if (size.isNotEmpty) size].join(' - ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

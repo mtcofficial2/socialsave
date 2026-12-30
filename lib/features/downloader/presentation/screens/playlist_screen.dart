@@ -1,3 +1,4 @@
+import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -89,21 +90,15 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     final gen = ++_loadGen;
     final onlyTab = _channelBase == null ? null : _tab;
     try {
-      final page = await ref
-          .read(mediaRepositoryProvider)
-          .playlistPage(_listUrl());
+      final page = await ref.read(mediaRepositoryProvider).playlistPage(_listUrl());
       final raw = page.items;
       if (!mounted || gen != _loadGen) return;
       _creatorName = creatorDisplayName(page.name);
-      _creatorAvatar = isCreatorPortrait(page.avatarUrl)
-          ? page.avatarUrl
-          : null;
+      _creatorAvatar = isCreatorPortrait(page.avatarUrl) ? page.avatarUrl : null;
       final home = creatorHome(widget.url);
       if (home != null && (_creatorName != null || _creatorAvatar != null)) {
         unawaited(
-          ref
-              .read(favoriteCreatorsProvider.notifier)
-              .remember(home, name: _creatorName, avatarUrl: _creatorAvatar),
+          ref.read(favoriteCreatorsProvider.notifier).remember(home, name: _creatorName, avatarUrl: _creatorAvatar),
         );
       }
       final items = await expandChannelSections(
@@ -113,16 +108,10 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       );
       if (!mounted || gen != _loadGen) return;
       final onlyTabs =
-          raw.isNotEmpty &&
-          raw.every(
-            (entry) =>
-                isChannelSection(entry.url) ||
-                youtubeChannelRoot(entry.url) != null,
-          );
+          raw.isNotEmpty && raw.every((entry) => isChannelSection(entry.url) || youtubeChannelRoot(entry.url) != null);
       if (items.isEmpty && onlyTabs) {
         setState(() {
-          _error =
-              'This page listed channel tabs, not videos. Try again in a moment.';
+          _error = 'This page listed channel tabs, not videos. Try again in a moment.';
           _loading = false;
         });
         return;
@@ -152,8 +141,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     }
   }
 
-  bool _isTab(String url) =>
-      isChannelSection(url) || youtubeChannelRoot(url) != null;
+  bool _isTab(String url) => isChannelSection(url) || youtubeChannelRoot(url) != null;
 
   Future<void> _saveSelected() async {
     final indexes = _selected.toList()..sort();
@@ -182,10 +170,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         running++;
         setState(() => _step = saved + skipped + running);
         try {
-          final media = await ref
-              .read(mediaRepositoryProvider)
-              .analyze(entry.url)
-              .timeout(const Duration(seconds: 60));
+          final media = await ref.read(mediaRepositoryProvider).analyze(entry.url).timeout(const Duration(seconds: 60));
           if (!mounted) return;
           if (!media.canDownload) {
             skipped++;
@@ -195,21 +180,17 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
           final remembered = settings.qualityByPlatform[media.platform.id];
           MediaFormat? format;
           for (final item in media.formats) {
-            if (remembered != null &&
-                item.quality.toLowerCase() == remembered.toLowerCase()) {
+            if (remembered != null && item.quality.toLowerCase() == remembered.toLowerCase()) {
               format = item;
               break;
             }
           }
-          format ??=
-              _firstQuality(media.formats, 'auto') ?? media.defaultFormat;
+          format ??= _firstQuality(media.formats, 'auto') ?? media.defaultFormat;
           if (format == null) {
             skipped++;
             return;
           }
-          await ref
-              .read(downloadManagerProvider.notifier)
-              .enqueue(media: media, format: format, askExport: false);
+          await ref.read(downloadManagerProvider.notifier).enqueue(media: media, format: format, askExport: false);
           saved++;
         } on AppException {
           skipped++;
@@ -226,9 +207,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       if (mounted) setState(() => _saving = false);
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Queued $saved. Skipped $skipped.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Queued $saved. Skipped $skipped.')));
   }
 
   Future<void> _toggleFavorite() async {
@@ -241,9 +220,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       if (notifier.contains(home)) {
         await notifier.remove(home);
         if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Removed from Home.')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Removed from Home.')));
         return;
       }
       await notifier.add(home, name: _creatorName, avatarUrl: _creatorAvatar);
@@ -296,20 +273,14 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                       name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       saved
                           ? 'On Home. Tap the picture there to open this creator.'
                           : 'Keeps the name and picture on Home.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.3,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: TextStyle(fontSize: 12, height: 1.3, color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -319,12 +290,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _toggleFavorite,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-            icon: Icon(
-              saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            ),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            icon: Icon(saved ? Icons.favorite_rounded : Icons.favorite_border_rounded),
             label: Text(saved ? 'Creator saved' : 'Save this creator'),
           ),
         ],
@@ -340,22 +307,21 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       AppSnack.info(context, 'Overnight checks stopped for this set.');
       return;
     }
-    await FollowCreator.follow(
-      _listUrl(),
-      _items.isEmpty ? 'Set' : _items.first.title,
-      [for (final item in _items) item.url],
-    );
+    await FollowCreator.follow(_listUrl(), _items.isEmpty ? 'Set' : _items.first.title, [
+      for (final item in _items) item.url,
+    ]);
     if (!mounted) return;
     setState(() => _following = true);
-    AppSnack.info(context, 'New public posts from this set will be queued overnight. The posts already listed stay as they are.');
+    AppSnack.info(
+      context,
+      'New public posts from this set will be queued overnight. The posts already listed stay as they are.',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final home = creatorHome(widget.url);
-    final saved =
-        home != null &&
-        ref.watch(favoriteCreatorsProvider).any((item) => item.url == home);
+    final saved = home != null && ref.watch(favoriteCreatorsProvider).any((item) => item.url == home);
     return Scaffold(
       appBar: AppBar(title: const Text('Save this set')),
       body: Column(
@@ -407,10 +373,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                 : _tab == 'shorts'
                 ? 'The 40 newest Shorts. Tap a picture to choose it.'
                 : 'The 40 newest videos. Tap a picture to choose it, or open Shorts for shorts only.',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              height: 1.4,
-            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.4),
           ),
         ),
         if (_channelBase != null)
@@ -463,32 +426,21 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
             padding: pagePadding(
               context,
               top: 8,
-              bottom:
-                  12 +
-                  (MediaQuery.sizeOf(context).width < kDesktopShellMinWidth
-                      ? 56
-                      : 0),
+              bottom: 12 + (MediaQuery.sizeOf(context).width < kDesktopShellMinWidth ? 56 : 0),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FilledButton(
-                  onPressed: _saving || _selected.isEmpty
-                      ? null
-                      : _saveSelected,
-                  child: Text(
-                    _saving
-                        ? 'Saving $_step of $_saveTotal'
-                        : 'Save this set (${_selected.length})',
-                  ),
+                  style: glassAction(context),
+                  onPressed: _saving || _selected.isEmpty ? null : _saveSelected,
+                  child: Text(_saving ? 'Saving $_step of $_saveTotal' : 'Save this set (${_selected.length})'),
                 ),
                 if (canFollowSet(widget.url)) ...[
                   const SizedBox(height: AppSpacing.sm),
                   OutlinedButton.icon(
                     onPressed: _toggleFollow,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                    ),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                     icon: const Icon(Icons.nightlight_outlined),
                     label: Text(
                       _following
@@ -508,11 +460,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                               ? 'Shorts already listed stay as they are. Nothing downloads until a new Short appears.'
                               : 'Posts already listed stay as they are. Nothing downloads until a new one appears.'),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.35,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    style: TextStyle(fontSize: 12, height: 1.35, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ],
               ],
@@ -525,11 +473,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
 }
 
 class _VideoTile extends StatelessWidget {
-  const _VideoTile({
-    required this.item,
-    required this.picked,
-    required this.onPick,
-  });
+  const _VideoTile({required this.item, required this.picked, required this.onPick});
 
   final PlaylistEntry item;
   final bool picked;
@@ -548,10 +492,7 @@ class _VideoTile extends StatelessWidget {
         color: look.card,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadii.xlAll,
-          side: BorderSide(
-            color: picked ? look.accent : look.border.withValues(alpha: 0.45),
-            width: picked ? 2 : 1,
-          ),
+          side: BorderSide(color: picked ? look.accent : look.border.withValues(alpha: 0.45), width: picked ? 2 : 1),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -573,9 +514,7 @@ class _VideoTile extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         _still(look, still),
-                        const DecoratedBox(
-                          decoration: BoxDecoration(color: Color(0x1F000000)),
-                        ),
+                        const DecoratedBox(decoration: BoxDecoration(color: Color(0x1F000000))),
                         if (seconds != null && seconds > 0)
                           Positioned(
                             right: 8,
@@ -586,10 +525,7 @@ class _VideoTile extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 2,
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                                 child: Text(
                                   libraryClock(seconds),
                                   style: const TextStyle(
@@ -611,15 +547,9 @@ class _VideoTile extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: look.accent,
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.35),
-                                ),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
                               ),
-                              child: Icon(
-                                Icons.check_rounded,
-                                color: look.onAccent,
-                                size: 16,
-                              ),
+                              child: Icon(Icons.check_rounded, color: look.onAccent, size: 16),
                             ),
                           ),
                       ],
@@ -633,12 +563,7 @@ class _VideoTile extends StatelessWidget {
                   item.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: look.ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                    height: 1.25,
-                  ),
+                  style: TextStyle(color: look.ink, fontWeight: FontWeight.w700, fontSize: 13.5, height: 1.25),
                 ),
               ),
             ],
@@ -685,11 +610,7 @@ class _CreatorMark extends StatelessWidget {
         child: Center(
           child: Text(
             letter,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: scheme.onPrimaryContainer,
-            ),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
           ),
         ),
       );

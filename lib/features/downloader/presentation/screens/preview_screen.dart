@@ -1,6 +1,6 @@
+import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:social_save/core/engine/phone_engine.dart';
 import 'package:social_save/shared/widgets/skeleton.dart';
 import 'package:social_save/core/config/hosted_api.dart';
 import 'package:flutter/material.dart';
@@ -111,6 +111,61 @@ class _PreviewScreenState extends ConsumerState<PreviewScreen> {
       onDownload: (media, format) => _startDownload(media, format),
     );
   }
+
+  Future<void> _playBeforeDownload(MediaInfo media, MediaFormat? format) async {
+    if (format == null) {
+      setState(() => _error = 'Choose a quality first.');
+      return;
+    }
+    setState(() {
+      _previewing = true;
+      _error = null;
+    });
+    try {
+      final (url, ticket) = await resolvePreviewStream(ref.read(mediaRepositoryProvider), media, format);
+      if (!mounted) return;
+      await openPreviewPlayer(
+        context,
+        PlayerSession(
+          title: media.title,
+          platform: media.platform,
+          networkUrl: url,
+          thumbnailUrl: media.thumbnailUrl,
+          author: media.author,
+          referer: media.sourceUrl,
+          httpHeaders: ticket.requestHeaders,
+          audioUrl: ticket.audioUrl,
+          isPreview: true,
+        ),
+      );
+    } on AppException catch (error) {
+      setState(() => _error = error.message);
+    } catch (_) {
+      setState(() => _error = 'Could not start a preview. Try downloading first.');
+    } finally {
+      if (mounted) setState(() => _previewing = false);
+    }
+  }
+
+  Future<void> _startDownload(MediaInfo media, MediaFormat format) async {
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    try {
+      final task = await ref.read(downloadManagerProvider.notifier).enqueue(media: media, format: format);
+      if (mounted) {
+        await context.push('/progress/${task.id}');
+      }
+    } on AppException catch (error) {
+      if (mounted && await showAlreadySaved(context, error)) return;
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      setState(() => _error = 'Could not start the download.');
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
 }
 
 class _PreviewBody extends ConsumerWidget {
@@ -137,9 +192,7 @@ class _PreviewBody extends ConsumerWidget {
     final media = preview.media;
     final format = preview.format;
     final scheme = Theme.of(context).colorScheme;
-    final sizeLabel = format?.filesize != null
-        ? formatters.bytes(format!.filesize)
-        : 'file';
+    final sizeLabel = format?.filesize != null ? formatters.bytes(format!.filesize) : 'file';
 
     return Scaffold(
       body: SafeArea(
@@ -156,10 +209,9 @@ class _PreviewBody extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     'Preview',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                        ),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3),
                   ),
                 ),
                 StatusBadge(
@@ -213,10 +265,7 @@ class _PreviewBody extends ConsumerWidget {
                           right: 12,
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              borderRadius: AppRadii.pillAll,
-                            ),
+                            decoration: BoxDecoration(color: Colors.black54, borderRadius: AppRadii.pillAll),
                             child: Text(
                               '${format!.width} × ${format.height}',
                               style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
@@ -230,9 +279,7 @@ class _PreviewBody extends ConsumerWidget {
                             shape: const CircleBorder(),
                             child: InkWell(
                               customBorder: const CircleBorder(),
-                              onTap: previewing || !media.canDownload
-                                  ? null
-                                  : () => onPlay(media, format),
+                              onTap: previewing || !media.canDownload ? null : () => onPlay(media, format),
                               child: SizedBox(
                                 width: 64,
                                 height: 64,
@@ -256,17 +303,12 @@ class _PreviewBody extends ConsumerWidget {
                       children: [
                         Text(
                           media.title,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                          ),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.25),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           [
-                            if (media.author != null && media.author!.isNotEmpty)
-                              '@${media.author}',
+                            if (media.author != null && media.author!.isNotEmpty) '@${media.author}',
                             media.canDownload ? 'Public' : 'Restricted',
                             if (format != null) format.displayQuality,
                           ].join('  •  '),
@@ -282,7 +324,11 @@ class _PreviewBody extends ConsumerWidget {
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.verified_outlined, color: AppColors.successFg(Theme.of(context).brightness), size: 20),
+                                Icon(
+                                  Icons.verified_outlined,
+                                  color: AppColors.successFg(Theme.of(context).brightness),
+                                  size: 20,
+                                ),
                                 const SizedBox(width: AppSpacing.sm),
                                 Expanded(
                                   child: Column(
@@ -321,10 +367,7 @@ class _PreviewBody extends ConsumerWidget {
             const SizedBox(height: 20),
             Row(
               children: [
-                const Text(
-                  'Select Quality & Format',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                ),
+                const Text('Select Quality & Format', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Icon(Icons.tune, size: 16, color: scheme.primary),
                 const SizedBox(width: AppSpacing.xs),
@@ -340,15 +383,11 @@ class _PreviewBody extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Material(
-                  color: selected
-                      ? scheme.secondaryContainer.withValues(alpha: 0.22)
-                      : scheme.surfaceContainerLowest,
+                  color: selected ? scheme.secondaryContainer.withValues(alpha: 0.22) : scheme.surfaceContainerLowest,
                   borderRadius: AppRadii.lgAll,
                   child: InkWell(
                     borderRadius: AppRadii.lgAll,
-                    onTap: () => ref
-                        .read(previewControllerProvider(media).notifier)
-                        .selectFormat(item),
+                    onTap: () => ref.read(previewControllerProvider(media).notifier).selectFormat(item),
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.lg),
                       child: Row(
@@ -360,9 +399,7 @@ class _PreviewBody extends ConsumerWidget {
                               color: selected ? scheme.primary : scheme.surfaceContainerHighest,
                               shape: BoxShape.circle,
                             ),
-                            child: selected
-                                ? Icon(Icons.check, size: 16, color: scheme.onPrimary)
-                                : null,
+                            child: selected ? Icon(Icons.check, size: 16, color: scheme.onPrimary) : null,
                           ),
                           const SizedBox(width: AppSpacing.md),
                           Expanded(
@@ -376,10 +413,7 @@ class _PreviewBody extends ConsumerWidget {
                                         item.quality.toLowerCase() == 'original'
                                             ? 'Best Quality (${item.format.toUpperCase()})'
                                             : '${item.displayQuality} ${item.format.toUpperCase()}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                        ),
+                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                                       ),
                                     ),
                                     if (selected) ...[
@@ -392,7 +426,11 @@ class _PreviewBody extends ConsumerWidget {
                                         ),
                                         child: Text(
                                           'Selected',
-                                          style: TextStyle(color: scheme.onPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                          style: TextStyle(
+                                            color: scheme.onPrimary,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -430,25 +468,19 @@ class _PreviewBody extends ConsumerWidget {
               );
             }),
             if (error != null) ...[
-              ErrorBanner(
-                message: error!,
-                onOpenSite: () => openWebLink(media.sourceUrl),
-              ),
+              ErrorBanner(message: error!, onOpenSite: () => openWebLink(media.sourceUrl)),
               const SizedBox(height: AppSpacing.md),
             ],
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: !media.canDownload || format == null || previewing
-                  ? null
-                  : () => onPlay(media, format),
+              onPressed: !media.canDownload || format == null || previewing ? null : () => onPlay(media, format),
               icon: const Icon(Icons.play_circle_outline),
               label: Text(previewing ? 'Opening preview…' : 'Play without downloading'),
             ),
             const SizedBox(height: AppSpacing.sm),
             FilledButton.icon(
-              onPressed: !media.canDownload || format == null || starting
-                  ? null
-                  : () => onDownload(media, format),
+              style: glassAction(context),
+              onPressed: !media.canDownload || format == null || starting ? null : () => onDownload(media, format),
               icon: const Icon(Icons.download_rounded),
               label: Text(starting ? 'Starting…' : 'Start Download ($sizeLabel)'),
             ),
@@ -472,13 +504,7 @@ class _PreviewBody extends ConsumerWidget {
 }
 
 class _LookupScaffold extends StatelessWidget {
-  const _LookupScaffold({
-    required this.url,
-    required this.loading,
-    this.error,
-    this.onRetry,
-    this.onTryServer,
-  });
+  const _LookupScaffold({required this.url, required this.loading, this.error, this.onRetry, this.onTryServer});
 
   final String url;
   final bool loading;
@@ -506,9 +532,7 @@ class _LookupScaffold extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    platform == SocialPlatform.unknown
-                        ? 'Looking up this link'
-                        : platform.displayName,
+                    platform == SocialPlatform.unknown ? 'Looking up this link' : platform.displayName,
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -570,66 +594,6 @@ class _LookupScaffold extends StatelessWidget {
   }
 }
 
-extension on _PreviewScreenState {
-  Future<void> _playBeforeDownload(MediaInfo media, MediaFormat? format) async {
-    if (format == null) {
-      setState(() => _error = 'Choose a quality first.');
-      return;
-    }
-    setState(() {
-      _previewing = true;
-      _error = null;
-    });
-    try {
-      final (url, ticket) = await resolvePreviewStream(ref.read(mediaRepositoryProvider), media, format);
-      if (!mounted) return;
-      await openPreviewPlayer(
-        context,
-        PlayerSession(
-          title: media.title,
-          platform: media.platform,
-          networkUrl: url,
-          thumbnailUrl: media.thumbnailUrl,
-          author: media.author,
-          referer: media.sourceUrl,
-          httpHeaders: ticket.requestHeaders,
-          audioUrl: ticket.audioUrl,
-          isPreview: true,
-        ),
-      );
-    } on AppException catch (error) {
-      setState(() => _error = error.message);
-    } catch (_) {
-      setState(() => _error = 'Could not start a preview. Try downloading first.');
-    } finally {
-      if (mounted) setState(() => _previewing = false);
-    }
-  }
-
-  Future<void> _startDownload(MediaInfo media, MediaFormat format) async {
-    setState(() {
-      _starting = true;
-      _error = null;
-    });
-    try {
-      final task = await ref.read(downloadManagerProvider.notifier).enqueue(
-            media: media,
-            format: format,
-          );
-      if (mounted) {
-        await context.push('/progress/${task.id}');
-      }
-    } on AppException catch (error) {
-      if (mounted && await showAlreadySaved(context, error)) return;
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      setState(() => _error = 'Could not start the download.');
-    } finally {
-      if (mounted) setState(() => _starting = false);
-    }
-  }
-}
-
 /// Preview stream for [media]: the URL to play and the ticket it came from.
 /// Shared by the Preview button and the `--preview-test` hook.
 Future<(String, DownloadTicket)> resolvePreviewStream(MediaRepository repo, MediaInfo media, MediaFormat format) async {
@@ -649,11 +613,8 @@ Future<(String, DownloadTicket)> resolvePreviewStream(MediaRepository repo, Medi
   }
   PreviewTiming.mark('ticket');
   final direct = ticket.directUrl;
-  final directPlayable = !kIsWeb &&
-      direct != null &&
-      direct.isNotEmpty &&
-      !HostedApi.matches(direct);
-  var url = directPlayable ? direct! : ticket.downloadUrl;
+  final directPlayable = !kIsWeb && direct != null && direct.isNotEmpty && !HostedApi.matches(direct);
+  var url = directPlayable ? direct : ticket.downloadUrl;
   if (url.isEmpty && ticket.jobId != null) {
     // Check often: a short clip is ready in a second or two.
     for (var i = 0; i < 180; i++) {
@@ -709,10 +670,9 @@ class _QuickLookState extends State<_QuickLook> {
 
   Future<void> _fetch() async {
     try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 4),
-      ));
+      final dio = Dio(
+        BaseOptions(connectTimeout: const Duration(seconds: 4), receiveTimeout: const Duration(seconds: 4)),
+      );
       final res = await dio.get<Map<String, dynamic>>(
         'https://www.youtube.com/oembed',
         queryParameters: {'url': widget.url, 'format': 'json'},
@@ -735,11 +695,7 @@ class _QuickLookState extends State<_QuickLook> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        VideoThumbnail(
-          url: 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
-          height: 180,
-          borderRadius: 16,
-        ),
+        VideoThumbnail(url: 'https://i.ytimg.com/vi/$id/hqdefault.jpg', height: 180, borderRadius: 16),
         if (_title != null) ...[
           const SizedBox(height: AppSpacing.md),
           Text(
@@ -748,8 +704,7 @@ class _QuickLookState extends State<_QuickLook> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
-          if (_author != null)
-            Text(_author!, style: TextStyle(color: scheme.onSurfaceVariant)),
+          if (_author != null) Text(_author!, style: TextStyle(color: scheme.onSurfaceVariant)),
         ],
       ],
     );

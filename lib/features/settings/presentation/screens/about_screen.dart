@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:social_save/shared/widgets/glass.dart';
 import 'package:social_save/shared/widgets/page_layout.dart';
 import 'package:social_save/core/constants/app_constants.dart';
 import 'package:social_save/shared/widgets/app_logo.dart';
@@ -16,7 +17,7 @@ class AboutScreen extends StatelessWidget {
       body: ListView(
         padding: pagePadding(context, top: 8, maxWidth: 720),
         children: [
-          const Center(child: AppLogo(size: 72)),
+          const Center(child: Glass(padding:EdgeInsets.all(18), child:AppLogo(size:72))),
           const SizedBox(height: AppSpacing.lg),
           Text(
             AppConstants.appName,

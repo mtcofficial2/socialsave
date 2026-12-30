@@ -2702,7 +2702,7 @@ class _ChatThreadViewState extends State<ChatThreadView>
           toolbarHeight: 64,
           elevation: 0,
           scrolledUnderElevation: 0,
-          backgroundColor: canvas,
+          backgroundColor: canvas.withValues(alpha: .82),
           surfaceTintColor: Colors.transparent,
           automaticallyImplyLeading: !selecting && !widget.embedded,
           titleSpacing: widget.embedded ? 16 : 0,
@@ -2905,7 +2905,7 @@ class _ChatThreadViewState extends State<ChatThreadView>
           ),
         Expanded(
           child: ColoredBox(
-            color: canvas,
+            color: canvas.withValues(alpha: .68),
             child: Stack(
               children: [
                 Positioned.fill(
