@@ -239,6 +239,13 @@ class NearbyIncomingCard extends StatelessWidget {
                           },
                           child: const Text('Play'),
                         ),
+                      if (!v.done)
+                        IconButton(
+                          key: const ValueKey('incoming-cancel'),
+                          tooltip: 'Cancel',
+                          onPressed: NearbyService.cancelIncoming,
+                          icon: const Icon(Icons.close_rounded),
+                        ),
                       if (v.done)
                         IconButton(
                           tooltip: 'Close',
@@ -448,55 +455,70 @@ Future<void> sendToNearby(
 ) async {
   final status = ValueNotifier<String>('Connecting to ${device.name}…');
   final progress = ValueNotifier<double?>(null);
+  final cancel = ValueNotifier<bool>(false);
   var finished = false;
   var dialogClosed = false;
+  BuildContext? dialogContext;
   final dialog = showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => AlertDialog(
-      title: Text('Send to ${device.name}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            file.path.split(Platform.pathSeparator).last,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 12),
-          ValueListenableBuilder<double?>(
-            valueListenable: progress,
-            builder: (context, v, _) => LinearProgressIndicator(value: v),
-          ),
-          const SizedBox(height: 8),
+    useRootNavigator: true,
+    builder: (context) {
+      dialogContext = context;
+      return AlertDialog(
+        title: Text('Send to ${device.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              file.path.split(Platform.pathSeparator).last,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<double?>(
+              valueListenable: progress,
+              builder: (context, v, _) => LinearProgressIndicator(value: v),
+            ),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<String>(
+              valueListenable: status,
+              builder: (context, s, _) => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Semantics(liveRegion: true, child: Text(s, key: ValueKey(s.split(' ').first))),
+              ),
+            ),
+          ],
+        ),
+        actions: [
           ValueListenableBuilder<String>(
             valueListenable: status,
-            builder: (context, s, _) => AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: Semantics(liveRegion: true, child: Text(s, key: ValueKey(s.split(' ').first))),
+            builder: (context, _, __) => TextButton(
+              onPressed: () {
+                if (!finished) {
+                  cancel.value = true;
+                  status.value = 'Cancelling…';
+                }
+                Navigator.pop(context);
+              },
+              child: Text(finished ? 'Done' : 'Cancel'),
             ),
           ),
         ],
-      ),
-      actions: [
-        ValueListenableBuilder<String>(
-          valueListenable: status,
-          builder: (context, _, __) => TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(finished ? 'Done' : 'Hide'),
-          ),
-        ),
-      ],
-    ),
+      );
+    },
   );
   final meter = TransferMeter();
   final error = await NearbyService.sendTo(
     device,
     file,
-    onStatus: (s) => status.value = s,
+    cancel: cancel,
+    onStatus: (s) {
+      if (!cancel.value) status.value = s;
+    },
     onProgress: (sent, total) {
-      if (!meter.update(sent, total)) return;
+      if (cancel.value || !meter.update(sent, total)) return;
       progress.value = total > 0 ? sent / total : null;
       status.value = sent >= total && total > 0
           ? 'Finishing… waiting for ${device.name} to save it'
@@ -506,16 +528,19 @@ Future<void> sendToNearby(
   finished = true;
   progress.value = error == null ? 1 : 0;
   status.value = error ?? 'Sent ✓ Saved on ${device.name}. ${meter.doneLabel}${NearbyService.lastVerified.value ? " Verified ✓" : ""}';
-  if (error == null) {
-    // Close by itself shortly after success.
+  if (cancel.value) {
+    final ctx = dialogContext;
+    if (!dialogClosed && ctx != null && ctx.mounted) Navigator.pop(ctx);
+  } else if (error == null) {
+    // Close by itself shortly after success. Pop only this dialog.
     Future<void>.delayed(const Duration(seconds: 2), () {
-      final ctx = appRouter.routerDelegate.navigatorKey.currentContext;
-      if (!dialogClosed && ctx != null && ctx.mounted)
-        Navigator.of(ctx, rootNavigator: true).pop();
+      final ctx = dialogContext;
+      if (!dialogClosed && ctx != null && ctx.mounted) Navigator.pop(ctx);
     });
   }
   await dialog;
   dialogClosed = true;
+  cancel.dispose();
 }
 
 /// "Turn on USB debugging…" hint for cable transfers (or the adb status on PC).

@@ -17,6 +17,7 @@ import 'package:social_save/core/theme/app_theme.dart';
 import 'package:social_save/features/reminders/return_reminder.dart';
 import 'package:social_save/features/settings/presentation/providers/settings_controller.dart';
 import 'package:social_save/shared/routing/app_router.dart';
+import 'package:social_save/shared/widgets/app_floating_overlay.dart';
 import 'package:social_save/shared/widgets/glass.dart';
 import 'package:social_save/shared/widgets/liquid_glass.dart';
 import 'package:window_manager/window_manager.dart';
@@ -54,16 +55,28 @@ class SocialSaveApp extends ConsumerWidget {
             children: [
               const GlassBackground(),
               if (child != null) Positioned.fill(child: _desktopKeys(child)),
-              if (!kIsWeb) const NearbyIncomingCard(),
-              if (!kIsWeb) const SessionPill(),
-              if (!kIsWeb) const ChatAlertHost(),
-              if (!kIsWeb) const _ReturnReminderHost(),
+              // These sit outside the navigator Overlay. Tooltips need the
+              // overlay from AppFloatingOverlay, or they throw and the release
+              // error box stretches over the page.
               if (!kIsWeb)
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: ChatOutgoingBar(),
+                const Positioned.fill(
+                  child: AppFloatingOverlay(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        NearbyIncomingCard(),
+                        SessionPill(),
+                        ChatAlertHost(),
+                        _ReturnReminderHost(),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: ChatOutgoingBar(),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -126,6 +139,20 @@ class _TitleBarSyncState extends State<_TitleBarSync> {
 Widget _desktopKeys(Widget child) {
   if (!Plat.isWindows) return child;
   void back() {
+    // A transfer dialog sits above the page. Pop that first so Cancel/Esc
+    // cannot leave the dialog (or its barrier) stuck over Preview.
+    final nav = appRouter.routerDelegate.navigatorKey.currentState;
+    if (nav != null) {
+      Route<dynamic>? top;
+      nav.popUntil((route) {
+        top = route;
+        return true;
+      });
+      if (top is PopupRoute) {
+        nav.pop();
+        return;
+      }
+    }
     if (appRouter.canPop()) appRouter.pop();
   }
   return Listener(

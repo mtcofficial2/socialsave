@@ -252,6 +252,19 @@ class LocalEngine {
     }
   }
 
+  /// Stops the engine and does not start it again. Used when the window closes.
+  static Future<void> shutdown() async {
+    if (!enabled) return;
+    _stopping = true;
+    final p = _process;
+    _process = null;
+    p?.kill();
+    try {
+      await p?.exitCode.timeout(const Duration(seconds: 3));
+    } catch (e) { logQuiet('local_engine', e); }
+    status.value = const EngineStatus(state: 'off');
+  }
+
   /// Stops and starts the engine (after a yt-dlp update).
   static Future<void> restart() async {
     if (!enabled) return;

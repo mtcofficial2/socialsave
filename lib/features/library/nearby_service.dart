@@ -171,6 +171,9 @@ class NearbyService {
   static final Map<String, IncomingOffer> _tokens = {};
   static bool _busy = false;
 
+  /// Set while the person cancels the file this device is receiving.
+  static bool _cancelReceive = false;
+
   static String get kind => Plat.isWindows ? 'pc' : 'phone';
 
   /// `pc` or `phone` from a transfer request. Older apps omit it, so fall
@@ -601,11 +604,13 @@ class NearbyService {
           return;
         }
         _busy = true;
+        _cancelReceive = false;
         await TransferBoost.begin();
         try {
           await _receive(req, offer);
         } finally {
           _busy = false;
+          _cancelReceive = false;
           await TransferBoost.end();
         }
         return;
@@ -639,6 +644,7 @@ class NearbyService {
         }
         res.headers.contentType = ContentType.json;
         if (ok) {
+          _cancelReceive = false;
           final token = PhoneHandoff.newCode() + PhoneHandoff.newCode() + PhoneHandoff.newCode();
           _bundles[token] = offer;
           _bundleSeen[token] = DateTime.now();
@@ -659,6 +665,7 @@ class NearbyService {
         }
         _bundleSeen[parts[1]] = DateTime.now();
         _busy = true;
+        _cancelReceive = false;
         await TransferBoost.begin();
         try {
           await _receiveBundleFile(req, parts[1], offer, index);
@@ -757,6 +764,7 @@ class NearbyService {
     incoming.value = IncomingProgress(fromName: offer.fromName, fileName: offer.fileName, received: 0, total: total);
     try {
       got = await writeStreamToFile(req, dest, onBytes: (n) {
+        if (_cancelReceive) throw const _ReceiveCancelled();
         got = n;
         if (meter.update(n, total)) {
           incoming.value = IncomingProgress(
@@ -773,6 +781,7 @@ class NearbyService {
     } catch (e) {
       reason = 'the connection dropped ($e)';
     }
+    if (_cancelReceive) reason = 'cancelled';
     if (reason == null && total >= 0 && got != total) reason = 'got $got of $total bytes';
     var verified = false;
     final want = req.headers.value('x-sha256');
@@ -795,7 +804,10 @@ class NearbyService {
       res.headers.contentType = ContentType.json;
       res.write(jsonEncode({'ok': false, 'reason': reason ?? 'incomplete'}));
       await res.close();
-      incoming.value = IncomingProgress(fromName: offer.fromName, fileName: offer.fileName, received: got, total: total, done: true);
+      // A cancel already cleared the card. Do not put a failed card back.
+      incoming.value = _cancelReceive
+          ? null
+          : IncomingProgress(fromName: offer.fromName, fileName: offer.fileName, received: got, total: total, done: true);
       return;
     }
     // Acknowledge first: the sender sits at 100% until it hears back, and
@@ -828,6 +840,7 @@ class NearbyService {
     String status() => '${index + 1}/${offer.count} · ${p.basename(rel)}';
     try {
       got = await writeStreamToFile(req, dest, onBytes: (n) {
+        if (_cancelReceive) throw const _ReceiveCancelled();
         got = n;
         if (meter.update(offer.doneBytes + n, offer.size)) {
           incoming.value = IncomingProgress(
@@ -850,13 +863,15 @@ class NearbyService {
       } catch (e) { logQuiet('nearby_service', e); }
       res.statusCode = HttpStatus.badRequest;
       await res.close();
-      incoming.value = IncomingProgress(
-        fromName: offer.fromName,
-        fileName: '${offer.fileName} — stopped at ${status()}',
-        received: offer.doneBytes,
-        total: offer.size,
-        count: offer.count,
-      );
+      incoming.value = _cancelReceive
+          ? null
+          : IncomingProgress(
+              fromName: offer.fromName,
+              fileName: '${offer.fileName} — stopped at ${status()}',
+              received: offer.doneBytes,
+              total: offer.size,
+              count: offer.count,
+            );
       return;
     }
     offer.doneFiles.add(index);
@@ -874,6 +889,10 @@ class NearbyService {
   }
 
   static void _finishBundle(IncomingOffer offer, {bool cancelled = false}) {
+    if (_cancelReceive) {
+      incoming.value = null;
+      return;
+    }
     final complete = offer.doneFiles.length == offer.count;
     incoming.value = IncomingProgress(
       fromName: offer.fromName,
@@ -917,18 +936,29 @@ class NearbyService {
 
   // ---------------- sending ----------------
 
+  /// Stops the file this device is receiving and clears the floating card.
+  static void cancelIncoming() {
+    _cancelReceive = true;
+    incoming.value = null;
+  }
+
   /// Sends [file] to [device]. [onStatus] gets short human messages.
   /// Returns null on success, otherwise the reason.
+  /// Set [cancel] to true to stop; the receiver drops the partial file.
   static Future<String?> sendTo(
     NearbyDevice device,
     File file, {
     void Function(String status)? onStatus,
     void Function(int sent, int total)? onProgress,
+    ValueNotifier<bool>? cancel,
   }) async {
     final total = await file.length();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    void abort() => client.close(force: true);
+    cancel?.addListener(abort);
     await TransferBoost.begin();
     try {
+      if (cancel?.value == true) return 'Cancelled.';
       onStatus?.call('Waiting for ${device.name} to accept…');
       final ask = await client.postUrl(Uri.http('${device.host}:${device.port}', '/ask'));
       ask.headers.contentType = ContentType.json;
@@ -941,6 +971,7 @@ class NearbyService {
         'size': total,
       }));
       final askRes = await ask.close().timeout(const Duration(seconds: 200));
+      if (cancel?.value == true) return 'Cancelled.';
       final answer = jsonDecode(await utf8.decoder.bind(askRes).join()) as Map<String, dynamic>;
       if (answer['ok'] != true) {
         return answer['busy'] == true ? '${device.name} is already receiving something else. Wait for it to finish, then try again.' : '${device.name} said no. Ask them to tap Accept when the request pops up.';
@@ -957,6 +988,7 @@ class NearbyService {
       }
       var sent = 0;
       await up.addStream(TransferBoost.read(file).map((chunk) {
+        if (cancel?.value == true) throw const _ReceiveCancelled();
         sent += chunk.length;
         onProgress?.call(sent, total);
         return chunk;
@@ -977,14 +1009,17 @@ class NearbyService {
       if (why.contains('damaged')) return 'The file arrived damaged on ${device.name}. Tap send again to retry.';
       return '${device.name} could not save the file ($why). Check that it has free storage space and try again.';
     } on SocketException {
+      if (cancel?.value == true) return 'Cancelled.';
       return Plat.isWindows || device.isPc
           ? 'Could not connect to ${device.name}. If it is a PC, allow SocialSave in its Windows firewall prompt.'
           : 'Could not connect to ${device.name}. Stay on the same Wi-Fi.';
     } on TimeoutException {
+      if (cancel?.value == true) return 'Cancelled.';
       return '${device.name} did not answer.';
     } catch (_) {
-      return 'The transfer stopped. Try again.';
+      return cancel?.value == true ? 'Cancelled.' : 'The transfer stopped. Try again.';
     } finally {
+      cancel?.removeListener(abort);
       await TransferBoost.end();
       client.close(force: true);
     }
@@ -1079,6 +1114,10 @@ class NearbyService {
       client.close(force: true);
     }
   }
+}
+
+class _ReceiveCancelled implements Exception {
+  const _ReceiveCancelled();
 }
 
 class _NearbyLifecycle with WidgetsBindingObserver {
