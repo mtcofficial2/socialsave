@@ -6,7 +6,7 @@
 ; yt-dlp, ffmpeg/ffprobe and deno in Release\engine\.)
 ; Then compile this script with Inno Setup (ISCC).
 
-#define AppVersion "1.0.140"
+#define AppVersion "1.0.141"
 #define SourceDir "..\build\windows\x64\runner\Release"
 
 [Setup]
@@ -86,9 +86,15 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.mov\OpenWithProgid
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.m4v\OpenWithProgids"; ValueType: none; ValueName: "SocialSave.Video"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\SocialSave.exe"; Description: "Open SocialSave"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SocialSave.exe"; Description: "Open SocialSave"; Flags: nowait postinstall skipifsilent; Check: not IsAppUpdate
+Filename: "{app}\SocialSave.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsAppUpdate
 
 [Code]
+function IsAppUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:SOCIALSAVEUPDATE|0}') = '1';
+end;
+
 // Closing the window hides Social Save in the tray, so the plugin DLLs
 // stay open. Stop the app and its engine before the files are replaced.
 // adb is not stopped; that folder is left in place when it already exists.
@@ -106,7 +112,18 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempt: Integer;
 begin
-  StopSocialSave;
   Result := '';
+  if IsAppUpdate then begin
+    // The app closes its own transfers, engine and window. Never kill
+    // unrelated instances or the updater launched by this process.
+    for Attempt := 1 to 300 do begin
+      if not CheckForMutexes('Local\SocialSaveMain') then Exit;
+      Sleep(100);
+    end;
+    Result := 'Close SocialSave and retry the update.';
+  end else
+    StopSocialSave;
 end;

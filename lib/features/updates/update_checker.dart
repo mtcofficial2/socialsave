@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'windows_update.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,6 +56,18 @@ class _UpdateCheckerState extends ConsumerState<UpdateChecker>
 
   Future<void> _check({bool force = false}) async {
     if (!mounted || _showing) return;
+    if (Plat.isWindows) {
+      await ref.read(windowsUpdateProvider.notifier).check();
+      if (!mounted) return;
+      final state = ref.read(windowsUpdateProvider);
+      if (state.phase == WindowsPhase.ready && _later != state.release?.version) {
+        _later = state.release?.version;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text('SocialSave ${state.release!.version} is verified. Open Home to update and restart.'),
+        ));
+      }
+      return;
+    }
     await ref.read(updateControllerProvider.notifier).check(force: force);
     final update = ref.read(updateControllerProvider).update;
     if (update == null || !mounted || _showing) return;

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:social_save/core/platform/plat.dart';
+import 'windows_update.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:social_save/features/updates/update_controller.dart';
 import 'package:social_save/shared/widgets/glass.dart';
@@ -8,6 +10,7 @@ class UpdateCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (Plat.isWindows) return const WindowsUpdateCard();
     final state = ref.watch(updateControllerProvider);
     final update = state.update;
     if (update == null) return const SizedBox.shrink();
