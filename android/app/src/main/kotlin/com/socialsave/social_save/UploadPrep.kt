@@ -78,6 +78,7 @@ object UploadPrep {
         return !job.clip.ready(moovIsNearStart(job.source))
     }
 
+    @Synchronized
     fun prepare(ctx: Context, path: String?, dest: String? = "tiktok"): String? {
         val kind = normalize(dest)
         cancel.set(false)
@@ -103,9 +104,18 @@ object UploadPrep {
             return path
         }
         if (stopped()) return path
-        val ext = source.extension.lowercase()
-        val out = File(source.parentFile, source.nameWithoutExtension + ".ready.mp4")
-        if (out.exists()) out.delete()
+        val out = try {
+            File.createTempFile("socialsave-", ".ready.mp4", source.parentFile)
+        } catch (_: Exception) {
+            val movies = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
+            val folder = File(movies, "SocialSave")
+            try {
+                folder.mkdirs()
+                File.createTempFile("socialsave-", ".ready.mp4", folder)
+            } catch (_: Exception) {
+                return path
+            }
+        }
         val hwFile = File(ctx.cacheDir, "tiktok-" + System.nanoTime() + ".mp4")
         var wrote = false
         if (!clip.pictureOk) {
@@ -140,6 +150,11 @@ object UploadPrep {
         }
         if (!wrote && !stopped()) {
             if (out.exists()) out.delete()
+            // The hardware percentage is no longer valid during a software retry.
+            repack = false
+            encodeAt = 0L
+            stage = "Retrying with software encoding"
+            done.set(-1)
             wrote = write(ctx, job.libPath, command(job, out), out)
             if (wrote && !acceptable(ctx, job, out, kind)) {
                 Log.w(TAG, "software file failed the check")
@@ -153,49 +168,15 @@ object UploadPrep {
             return path
         }
         if (!wrote) {
+            out.delete()
             Log.w(TAG, "ffmpeg failed, keeping the original file")
             return path
         }
-        val dest = if (ext == "mp4") source else File(source.parentFile, source.nameWithoutExtension + ".mp4")
-        try {
-        if (dest.absolutePath == source.absolutePath) {
-            val bak = File(source.parentFile, source.name + ".bak")
-            if (bak.exists()) bak.delete()
-            if (!source.renameTo(bak)) {
-                out.delete()
-                return path
-            }
-            val moved = out.renameTo(source) || run {
-                out.copyTo(source, overwrite = true)
-                out.delete()
-                source.isFile
-            }
-            if (!moved || source.length() < 1024) {
-                source.delete()
-                bak.renameTo(source)
-                out.delete()
-                return path
-            }
-            bak.delete()
-        } else {
-            if (dest.exists()) dest.delete()
-            if (!out.renameTo(dest)) {
-                out.copyTo(dest, overwrite = true)
-                out.delete()
-            }
-            if (!dest.isFile || dest.length() < 1024) {
-                dest.delete()
-                return path
-            }
-            source.delete()
+        val dest = publishReady(source, out, label(kind), ::stopped) ?: run {
+            note("save failed or cancelled; kept original")
+            return path
         }
-        } catch (_: Exception) {
-            val bak = File(source.parentFile, source.name + ".bak")
-            if (bak.isFile && !source.isFile) bak.renameTo(source)
-            out.delete()
-            return if (source.isFile) source.absolutePath else path
-        }
-        dest.setReadable(true, false)
+        note("saved in " + (android.os.SystemClock.elapsedRealtime() - startedAt) + " ms")
         setProgress(1.0, "Ready for ${label(kind)}")
         return dest.absolutePath
     }
@@ -438,12 +419,14 @@ object UploadPrep {
         cmd.add("-i")
         cmd.add(video.absolutePath)
         if (audioFrom != null) {
-            cmd.add("-i")
-            cmd.add(audioFrom.absolutePath)
+            if (audioFrom != video) {
+                cmd.add("-i")
+                cmd.add(audioFrom.absolutePath)
+            }
             cmd.add("-map")
             cmd.add("0:v:0")
             cmd.add("-map")
-            cmd.add("1:a:0")
+            cmd.add(if (audioFrom == video) "0:a:0" else "1:a:0")
             cmd.add("-c:v")
             cmd.add("copy")
             if (job.clip.audio == "aac") {
@@ -483,14 +466,14 @@ object UploadPrep {
             cmd.add("0:a:0?")
         }
         // Used only when the phone's video chip cannot do this file.
-        // Fit, pad, and lock 30 fps. No stretch and no crop.
+        // Discard surplus pictures before spending CPU time on Lanczos scaling.
         val w = clip.outW
         val h = clip.outH
         cmd.add("-vf")
-        cmd.add(
-            "scale=$w:$h:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos," +
-                "pad=$w:$h:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p",
-        )
+        val fit = "scale=$w:$h:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos," +
+            "pad=$w:$h:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+        // Slower inputs should be duplicated after scaling, not before.
+        cmd.add(if (clip.fps > 30) "fps=30,$fit,format=yuv420p" else "$fit,fps=30,format=yuv420p")
         cmd.add("-c:v")
         cmd.add("libx264")
         cmd.add("-preset")

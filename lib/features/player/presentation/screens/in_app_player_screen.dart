@@ -648,7 +648,17 @@ class _InAppPlayerScreenState extends ConsumerState<InAppPlayerScreen>
   Future<void> _applyMirror(MirrorCommand command) async {
     if (!mounted) return;
     if (command.action == 'stop') {
-      Navigator.of(context).maybePop();
+      // A remote Stop ends this cast. A Back request may instead enter PiP.
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive || _closingPip) return;
+      _closingPip = true;
+      try {
+        await _player.pause();
+      } catch (e) { logQuiet('in_app_player_screen', e); }
+      if (!mounted || !route.isActive) return;
+      if (_inPip) await _toggleDesktopPip();
+      if (mounted && route.isActive && _fs) await _setFs(false);
+      if (mounted && route.isActive) route.navigator?.removeRoute(route);
       return;
     }
     if (command.action == 'pause') {

@@ -79,7 +79,13 @@ class LanMirror {
       return MirrorOutcome.failed;
     }
     final computers = await _computers();
-    if (computers.isEmpty) return MirrorOutcome.none;
+    if (computers.isEmpty) {
+      if (NearbyService.devices.value.any((d) => d.isPc && d.link == 'usb')) {
+        if (context.mounted) _note(context, 'USB is connected. Connect both devices to the same Wi-Fi for video playback.');
+        return MirrorOutcome.failed;
+      }
+      return MirrorOutcome.none;
+    }
     if (!context.mounted) return MirrorOutcome.cancelled;
     final picked = computers.length == 1 ? computers.first : await _pick(context, computers);
     if (picked == null) return MirrorOutcome.cancelled;
@@ -143,11 +149,11 @@ class LanMirror {
     NearbyService.ping();
     final until = DateTime.now().add(const Duration(milliseconds: 2000));
     while (DateTime.now().isBefore(until)) {
-      final found = NearbyService.devices.value.where((device) => device.isPc).toList();
+      final found = mirrorComputers(NearbyService.lanComputers, DateTime.now());
       if (found.isNotEmpty) return found;
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    return NearbyService.devices.value.where((device) => device.isPc).toList();
+    return mirrorComputers(NearbyService.lanComputers, DateTime.now());
   }
 
   static Future<NearbyDevice?> _pick(BuildContext context, List<NearbyDevice> computers) {
@@ -264,6 +270,8 @@ class LanMirror {
     final host = peer.address;
     final url = 'http://$host:$port/m/$token/video.$ext';
     _startMs = positionMs < 0 ? 0 : positionMs;
+    // A stop or pause belongs to the preceding cast, never the new player.
+    pending = null;
     _startUrl = url;
     _token = token;
     res.headers.contentType = ContentType.json;
@@ -314,6 +322,7 @@ class LanMirror {
       positionMs: (body['positionMs'] as num?)?.toInt() ?? 0,
     );
     pending = command;
+    if (action == 'stop') _token = null;
     if (!commands.isClosed) commands.add(command);
     res.headers.contentType = ContentType.json;
     res.write(jsonEncode({'ok': true}));
@@ -399,6 +408,16 @@ ByteSpan? byteRange(String? header, int length) {
   if (start < 0 || end < start || start >= length) return null;
   if (end >= length) end = length - 1;
   return ByteSpan(start: start, end: end, partial: true);
+}
+
+List<NearbyDevice> mirrorComputers(Iterable<NearbyDevice> routes, DateTime now) {
+  return routes.where((device) {
+    final address = InternetAddress.tryParse(device.host);
+    return device.isPc && device.link != 'usb' &&
+        address != null && !address.isLoopback && lanAddress(address) &&
+        device.port > 0 && device.port <= 65535 &&
+        now.difference(device.lastSeen) <= const Duration(seconds: 8);
+  }).toList();
 }
 
 bool lanAddress(InternetAddress address) {

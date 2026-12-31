@@ -7,6 +7,7 @@
 -keep class com.yausername.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.socialsave.social_save.NativeVideo { *; }
 -dontwarn com.fasterxml.jackson.**
 -dontwarn java.beans.**
 -keep class org.tukaani.xz.** { *; }

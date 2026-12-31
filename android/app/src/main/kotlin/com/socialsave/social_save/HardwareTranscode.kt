@@ -115,6 +115,26 @@ object HardwareTranscode {
             var lastPts = -1L
             var ptsBase = -1L
             var frames = 0
+            // Keep at most one decoded picture for lookahead. Never drop
+            // compressed input: subsequent pictures may depend on it.
+            var thin = fitter.nativeDraw && frameRate > 30
+            var previousTime = -1L
+            var pending = -1
+            var pendingTime = 0L
+            var skipped = 0
+            fun flush(next: Long? = null): Boolean {
+                if (pending < 0) return true
+                val index = pending
+                pending = -1
+                if (next != null && NativeVideo.redundant(pendingTime, next)) {
+                    dec.releaseOutputBuffer(index, false)
+                    skipped++
+                    return true
+                }
+                // accept drains the encoder before every output swap.
+                dec.releaseOutputBuffer(index, true)
+                return fitter.accept(pendingTime, drainNow)
+            }
             val frameDur = 1_000_000L / frameRate.coerceAtLeast(1)
             while (!signaled && SystemClock.elapsedRealtime() < deadline) {
                 if (UploadPrep.stopped()) return giveUp("cancelled")
@@ -141,18 +161,27 @@ object HardwareTranscode {
                 }
                 val wait = if (inputDone) TIMEOUT_US else 2_000L
                 when (val outIndex = dec.dequeueOutputBuffer(info, wait)) {
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (inputDone && !drainNow()) return giveUp("encoder stalled")
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        // Some decoders need this buffer back before producing another.
+                        if (!flush() || !drainNow()) return giveUp("encoder stalled")
+                    }
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                     else -> if (outIndex >= 0) {
                         val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         val render = info.size > 0
                         if (render) {
-                            if (!drainNow()) return giveUp("encoder stalled")
-                            dec.releaseOutputBuffer(outIndex, true)
                             val pts = if (info.presentationTimeUs >= 0) info.presentationTimeUs else lastPts
                             if (ptsBase < 0) ptsBase = pts
                             val rel = (pts - ptsBase).coerceAtLeast(0L)
-                            if (!fitter.accept(rel, drainNow)) return giveUp("frame drop")
+                            // MKV and variable-rate sources may omit or understate fps.
+                            // Only actual output slot boundaries decide which renders to skip.
+                            if (!thin && fitter.nativeDraw && previousTime >= 0 &&
+                                rel - previousTime in 1L..32_000L) thin = true
+                            previousTime = rel
+                            if (!flush(rel)) return giveUp("frame drop")
+                            pending = outIndex
+                            pendingTime = rel
+                            if ((!thin || frames == 0) && !flush()) return giveUp("frame drop")
                             frames++
                             if (durationUs > 0 && frames % 5 == 0) {
                                 UploadPrep.setProgress(0.95 * rel.toDouble() / durationUs)
@@ -162,7 +191,9 @@ object HardwareTranscode {
                             dec.releaseOutputBuffer(outIndex, false)
                         }
                         if (end) {
-                            if (!fitter.finish(durationUs, drainNow)) return giveUp("frame drop")
+                            if (!flush() || !fitter.finish(durationUs, drainNow)) return giveUp("frame drop")
+                            UploadPrep.setProgress(0.95, "Finishing video frames")
+                            if (!drainNow()) return giveUp("encoder stalled")
                             enc.signalEndOfInputStream()
                             signaled = true
                         }
@@ -171,11 +202,12 @@ object HardwareTranscode {
             }
             if (!signaled || !drain(enc, state, untilEnd = true)) return giveUp("chip did not finish")
             if (!state.started || state.videoTrack < 0) return 0
+            UploadPrep.setProgress(0.955, "Copying audio")
             val withAudio = copyAac(audioExtractor, state, ptsBase.coerceAtLeast(0L))
             box.stop()
             box.release()
             muxer = null
-            UploadPrep.notePublic("chip frames in $frames out ${outW}x$outH")
+            UploadPrep.notePublic("chip native=${fitter.nativeDraw} frames in $frames skipped $skipped out ${outW}x$outH")
             return if (withAudio) 1 else 2
         } finally {
             try { decoder?.stop() } catch (_: Exception) {}
@@ -404,6 +436,7 @@ object HardwareTranscode {
     }
 
     private class Mux(val muxer: MediaMuxer) {
+        val bufferInfo = MediaCodec.BufferInfo()
         var started = false
         var videoTrack = -1
         var audioTrack = -1
@@ -411,9 +444,10 @@ object HardwareTranscode {
     }
 
     private fun drain(encoder: MediaCodec, state: Mux, untilEnd: Boolean): Boolean {
-        val info = MediaCodec.BufferInfo()
+        val info = state.bufferInfo
         val deadline = SystemClock.elapsedRealtime() + if (untilEnd) 20_000 else 0
         while (true) {
+            if (UploadPrep.stopped()) return false
             if (untilEnd && SystemClock.elapsedRealtime() > deadline) return false
             val index = encoder.dequeueOutputBuffer(info, if (untilEnd) TIMEOUT_US else 0)
             when {

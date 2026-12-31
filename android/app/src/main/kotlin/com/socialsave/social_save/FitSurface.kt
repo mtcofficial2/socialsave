@@ -37,6 +37,8 @@ internal class FitSurface {
     private var aTex = -1
     private var nextSlot = 0L
     private var haveFrame = false
+    var nativeDraw = false
+        private set
     private var outW = 0
     private var outH = 0
     private val texMatrix = FloatArray(16)
@@ -114,16 +116,20 @@ internal class FitSurface {
         coords = buffer(rotatedTex(rotation))
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_BLEND)
+        nativeDraw = NativeVideo.available && uTex >= 0 &&
+            NativeVideo.configure(outW, outH, program, aPos, aTex, positions!!, coords!!)
         return aPos >= 0 && aTex >= 0
     }
 
     /** Shows this decoded frame, after emitting any 30 fps slots the previous one still owes. */
     fun accept(ptsUs: Long, drain: () -> Boolean): Boolean {
-        if (!waitForFrame()) return false
         // A slot takes the frame nearest to it, not the last one before it.
         // Sources that are not exactly 60 fps (59.94, phone jitter) then
         // keep an even cadence instead of doubling and skipping frames.
         if (haveFrame && !emitUntil(ptsUs - STEP_US / 4, drain)) return false
+        // The previous image stays latched until updateTexImage. Submit its
+        // GPU work while the decoder prepares the incoming buffer.
+        if (!waitForFrame()) return false
         return try {
             surfaceTexture?.updateTexImage()
             haveFrame = true
@@ -171,7 +177,7 @@ internal class FitSurface {
 
     private fun emitUntil(limitUs: Long, drain: () -> Boolean): Boolean {
         while (nextSlot < limitUs) {
-            if (!drain()) return false
+            if (UploadPrep.stopped() || !drain()) return false
             draw()
             EGLExt.eglPresentationTimeANDROID(display, window, nextSlot * 1_000L)
             if (!EGL14.eglSwapBuffers(display, window)) return false
@@ -181,6 +187,11 @@ internal class FitSurface {
     }
 
     private fun draw() {
+        if (nativeDraw) {
+            surfaceTexture?.getTransformMatrix(texMatrix)
+            if (NativeVideo.draw(textureId, uTex, texMatrix)) return
+            nativeDraw = false
+        }
         val pos = positions ?: return
         val tex = coords ?: return
         GLES20.glViewport(0, 0, outW, outH)

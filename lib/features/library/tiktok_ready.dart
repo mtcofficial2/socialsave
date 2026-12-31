@@ -122,7 +122,9 @@ Future<bool> offerTiktokReady(
       context,
       stillNeeds
           ? 'Could not rewrite it. The original file is still here.'
-          : 'This video is ready for $label.',
+          : out != path && File(path).existsSync()
+              ? 'Saved a $label copy as ${File(out).uri.pathSegments.last}. The original is unchanged.'
+              : 'This video is ready for $label.',
     );
   }
   return true;
@@ -196,8 +198,8 @@ class _TiktokPrepProgressState extends State<TiktokPrepProgress> with SingleTick
       if (!mounted) return;
       setState(() {
         final f = (p['fraction'] as num?)?.toDouble() ?? -1;
-        if (f >= 0) {
-          _known = true;
+        _known = f >= 0;
+        if (_known) {
           if (f > _target) _target = f;
         }
         _etaMs = (p['etaMs'] as num?)?.toInt() ?? -1;
@@ -255,7 +257,7 @@ class _TiktokPrepProgressState extends State<TiktokPrepProgress> with SingleTick
                   child: Text(_repack ? 'Already ${widget.label}-ready' : 'Making it ${widget.label}-ready',
                       style: theme.textTheme.titleMedium?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w600)),
                 ),
-                Text('$pct%',
+                if (_known) Text('$pct%',
                     style: theme.textTheme.titleMedium?.copyWith(
                         color: scheme.onSurface, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
               ],

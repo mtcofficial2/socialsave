@@ -168,6 +168,10 @@ class NearbyService {
   static int get inboxBoundPort => _inbox?.port ?? inboxPort;
   static Timer? _beacon;
   static final Map<String, NearbyDevice> _seen = {};
+  // A reverse USB tunnel only connects phone -> PC. Mirroring also needs
+  // the PC to reach the phone's advertised HTTP port directly.
+  static final Map<String, NearbyDevice> _lanComputers = {};
+  static Iterable<NearbyDevice> get lanComputers => _lanComputers.values;
   static final Map<String, IncomingOffer> _tokens = {};
   static bool _busy = false;
 
@@ -269,6 +273,7 @@ class NearbyService {
       // Network interfaces rarely change; looking every 10 s is plenty.
       if (_ticks++ % 5 == 0) unawaited(_refreshIfaces());
       _sendBeacon();
+      _lanComputers.removeWhere((_, d) => DateTime.now().difference(d.lastSeen) > const Duration(seconds: 8));
       final before = _seen.length;
       _seen.removeWhere((_, d) => DateTime.now().difference(d.lastSeen) > const Duration(seconds: 8));
       if (_seen.length != before) _publishList();
@@ -340,6 +345,7 @@ class NearbyService {
   /// Adds or refreshes a route to a device, keeping the fastest live link
   /// (USB cable > tethering/Ethernet > Wi-Fi).
   static void _offer(NearbyDevice d) {
+    if (d.isPc && d.link != 'usb') _lanComputers[d.id] = d;
     final known = _seen[d.id];
     if (known != null && known.host == d.host && known.port == d.port) {
       known.lastSeen = DateTime.now();

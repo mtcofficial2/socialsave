@@ -38,14 +38,16 @@ void installNearbyUi() {
       unawaited(windowManager.show());
       unawaited(windowManager.focus());
     }
-    appRouter.push(
-      '/player',
-      extra: PlayerSession(
-        title: play.title,
-        platform: SocialPlatform.direct,
-        networkUrl: play.url,
-      ),
+    // The connected-device picker is a root Navigator route. Put the
+    // player above it and return to that same session when casting ends.
+    final session = PlayerSession(
+      title: play.title,
+      platform: SocialPlatform.direct,
+      networkUrl: play.url,
     );
+    unawaited(Navigator.of(ctx, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(builder: (_) => InAppPlayerScreen(session: session)),
+    ));
   };
   NearbyService.incomingText.addListener(() {
     final text = NearbyService.incomingText.value;
